@@ -190,6 +190,8 @@ void main() {
   });
 
   test('cifra de César cifra, dá a volta ao Z e decifra', () {
+    expect(caesarShift('DICE', -3), 'AFZB');
+    expect(caesarShift('AFZB', 3), 'DICE');
     expect(caesarShift('PAVIO', 3), 'SDYLR');
     expect(caesarShift('ZEBRA', 2), 'BGDTC');
     expect(caesarShift(caesarShift('FUSIVEL', 4), -4), 'FUSIVEL');

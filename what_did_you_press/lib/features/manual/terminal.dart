@@ -40,9 +40,9 @@ class _TerminalPageState extends State<TerminalPage> {
       null => ['Sistema limpo.'],
       HackType.lights => [
         'ALERTA: corte de energia.',
-        'Senha intercetada: ${caesarShift(_password, _shift)}',
-        'Cifra de César, desvio +$_shift: recua cada letra $_shift '
-            'posições no alfabeto (ex.: desvio +2, D → B).',
+        'Senha intercetada: ${caesarShift(_password, -_shift)}',
+        'Cifra de César, desvio -$_shift: avança cada letra $_shift '
+            'posições no alfabeto (ex.: desvio -3, AFZB → DICE).',
         'Repor: $restoreCommand <senha>',
       ],
       final hack => [

@@ -515,18 +515,42 @@ enum HackType {
   final String command;
 }
 
-/// Words the hackers use as blackout passwords.
+/// Words the hackers use as blackout passwords (at most six letters).
 const List<String> blackoutPasswords = [
-  'FUSIVEL',
+  'FIO',
   'PAVIO',
-  'DETONADOR',
+  'BOMBA',
   'CABO',
   'RELE',
-  'CIRCUITO',
+  'ALARME',
+  'SINAL',
+  'CODIGO',
+  'SENHA',
+  'CHAVE',
+  'BOTAO',
+  'PAINEL',
+  'SENSOR',
+  'RADAR',
+  'PULSO',
+  'CARGA',
+  'TENSAO',
+  'FAISCA',
+  'CHAMA',
+  'FUMO',
+  'METAL',
+  'COBRE',
+  'PLACA',
+  'MOTOR',
+  'FONTE',
+  'TERRA',
+  'POLO',
+  'FLUXO',
+  'TORRE',
+  'BASE',
 ];
 
 /// Caesar cipher: moves every letter of [word] by [shift] positions.
-/// A negative [shift] decrypts.
+/// Positive shifts move forward; negative shifts move backward.
 String caesarShift(String word, int shift) {
   return String.fromCharCodes(
     word.codeUnits.map((code) => 65 + (code - 65 + shift) % 26),
