@@ -1,15 +1,17 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:what_did_you_press/core/geo.dart';
+import 'package:what_did_you_press/core/world_rules.dart';
 import 'package:what_did_you_press/services/anonymous_sign_in.dart';
 
 /// The rules cannot see GPS, so this distance is only checked on the client.
 const double claimRadiusMeters = 50;
 
 /// Durations and slot count mirror firestore.rules.
-const Duration bombLifetime = Duration(hours: 24);
+const Duration bombLifetime = defaultBombLifetime;
 const Duration claimLease = Duration(minutes: 10);
 const int maxActiveBombs = 3;
 
@@ -87,7 +89,10 @@ class Bomb {
   }
 
   factory Bomb.fromSnapshot(DocumentSnapshot<Map<String, dynamic>> snapshot) {
-    final data = snapshot.data()!;
+    return Bomb.fromData(snapshot.id, snapshot.data()!);
+  }
+
+  factory Bomb.fromData(String id, Map<String, dynamic> data) {
     // Timestamps are null while our own serverTimestamp() write is pending.
     final createdAt =
         (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now();
@@ -95,7 +100,7 @@ class Bomb {
         ? (data['claimedAt'] as Timestamp?)?.toDate() ?? DateTime.now()
         : null;
     return Bomb(
-      id: snapshot.id,
+      id: id,
       lat: (data['lat'] as num).toDouble(),
       lng: (data['lng'] as num).toDouble(),
       plantedBy: data['plantedBy'] as String,
@@ -103,7 +108,11 @@ class Bomb {
       active: data['active'] as bool,
       claimedBy: data['claimedBy'] as String?,
       claimExpiresAt: claimedAt?.add(claimLease),
-      expiresAt: createdAt.add(bombLifetime),
+      expiresAt: createdAt.add(
+        Duration(
+          seconds: data['lifetimeSeconds'] as int? ?? bombLifetime.inSeconds,
+        ),
+      ),
     );
   }
 }
@@ -131,12 +140,22 @@ class BombService {
   /// Plants in the player's first free slot ({uid}_0..2).
   Future<String> plantBomb(double lat, double lng) async {
     final uid = await _signedInUid();
+    final rules = WorldRules.fromData(
+      (await _firestore.doc('settings/world').get()).data(),
+    );
+    final roundId = List.generate(
+      16,
+      (_) => Random.secure().nextInt(256),
+    ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    // Settle expired slots before replacing them, preserving their reward.
+    for (var slot = 0; slot < maxActiveBombs; slot++) {
+      await settleExpiredBomb('${uid}_$slot');
+    }
     return _firestore.runTransaction((transaction) async {
-      final now = DateTime.now();
       for (var slot = 0; slot < maxActiveBombs; slot++) {
         final ref = _bombs.doc('${uid}_$slot');
         final snapshot = await transaction.get(ref);
-        if (snapshot.exists && Bomb.fromSnapshot(snapshot).isLive(now)) {
+        if (snapshot.exists && snapshot.data()!['active'] == true) {
           continue;
         }
         transaction.set(ref, {
@@ -149,6 +168,8 @@ class BombService {
           'claimedBy': null,
           'claimedAt': null,
           'createdAt': FieldValue.serverTimestamp(),
+          'lifetimeSeconds': rules.bombLifetime.inSeconds,
+          'roundId': roundId,
         });
         return ref.id;
       }
@@ -185,24 +206,93 @@ class BombService {
     });
   }
 
-  /// Only the claimer may resolve; abandoning re-arms the bomb.
-  Future<void> resolveBomb(String bombId, BombOutcome outcome) async {
-    await _signedInUid();
-    await _bombs
-        .doc(bombId)
-        .update(
-          outcome == BombOutcome.abandoned
-              ? {'status': 'armed', 'claimedBy': null, 'claimedAt': null}
-              : {
-                  'status': outcome.name,
-                  'active': false,
-                  'resolvedBy': uid,
-                  'resolvedAt': FieldValue.serverTimestamp(),
-                },
+  /// Resolves a claimed game and writes its immutable reward in one transaction.
+  /// Expiration takes precedence over a late game result.
+  Future<void> resolveBomb(String bombId, BombOutcome outcome) =>
+      _resolve(bombId, outcome: outcome);
+
+  /// Any signed-in player may settle an expired bomb, including its planter.
+  Future<void> settleExpiredBomb(String bombId) => _resolve(bombId);
+
+  Future<void> _resolve(String bombId, {BombOutcome? outcome}) async {
+    final caller = await _signedInUid();
+    final ref = _bombs.doc(bombId);
+    await _firestore.runTransaction((transaction) async {
+      final snapshot = await transaction.get(ref);
+      if (!snapshot.exists || snapshot.data()!['active'] != true) return;
+      final bomb = Bomb.fromSnapshot(snapshot);
+      final expired = !bomb.expiresAt.isAfter(DateTime.now());
+      if (outcome == null && !expired) return;
+      if (!expired && (bomb.status != 'claimed' || bomb.claimedBy != caller)) {
+        throw const BombException(BombFailure.busy);
+      }
+      if (!expired && outcome == BombOutcome.abandoned) {
+        transaction.update(ref, {
+          'status': 'armed',
+          'claimedBy': null,
+          'claimedAt': null,
+        });
+        return;
+      }
+      final result = expired ? BombOutcome.exploded : outcome!;
+      final roundId = snapshot.data()!['roundId'] as String? ?? bombId;
+      final recipient = result == BombOutcome.defused ? caller : bomb.plantedBy;
+      transaction.update(ref, {
+        'status': result.name,
+        'active': false,
+        'resolvedBy': caller,
+        'resolvedAt': FieldValue.serverTimestamp(),
+      });
+      transaction.set(_firestore.collection('worldRewards').doc(roundId), {
+        'bombId': bombId,
+        'recipient': recipient,
+        'points': result == BombOutcome.defused
+            ? defuseRewardPoints
+            : explosionRewardPoints,
+        'outcome': result.name,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  /// Scores are the sum of immutable receipts; clients cannot edit a balance.
+  Stream<int> watchPoints() async* {
+    final player = await _signedInUid();
+    yield* _firestore
+        .collection('worldRewards')
+        .where('recipient', isEqualTo: player)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs.fold<int>(
+            0,
+            (total, doc) => total + (doc.data()['points'] as int),
+          ),
         );
   }
 
-  /// Live bombs within [nearbyRadiusMeters], closest first. Resubscribe when
+  Stream<WorldRules> watchRules() async* {
+    await _signedInUid();
+    yield* _firestore
+        .doc('settings/world')
+        .snapshots()
+        .map((snapshot) => WorldRules.fromData(snapshot.data()));
+  }
+
+  /// Own bombs are observed even when the player has moved away from them.
+  Stream<List<Bomb>> watchOwnBombs() async* {
+    final player = await _signedInUid();
+    yield* _bombs
+        .where('plantedBy', isEqualTo: player)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map(Bomb.fromSnapshot)
+              .where((bomb) => bomb.active)
+              .toList(),
+        );
+  }
+
+  /// Active bombs (including pending expiration) within [nearbyRadiusMeters], closest first. Resubscribe when
   /// the player moves far, since the queried cells are fixed per stream.
   Stream<List<Bomb>> watchNearbyBombs(double lat, double lng) {
     final latest = <String, List<Bomb>>{};
@@ -211,11 +301,9 @@ class BombService {
     late final StreamController<List<Bomb>> controller;
 
     void emit() {
-      final now = DateTime.now();
       final bombs =
           latest.values
               .expand((cell) => cell)
-              .where((bomb) => bomb.isLive(now))
               .where((bomb) => bomb.distanceTo(lat, lng) <= nearbyRadiusMeters)
               .toList()
             ..sort(

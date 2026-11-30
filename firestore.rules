@@ -134,84 +134,123 @@ service cloud.firestore {
       allow delete: if request.auth != null && players(resource.data);
     }
 
-    // Open-world bombs. Durations mirror lib/services/bomb_service.dart.
-    // Clients write timestamps with serverTimestamp(), so request.time is the
-    // only clock trusted here. The 50 m claim radius is client-side only.
-    match /bombs/{bombId} {
-      function uid() {
-        return request.auth.uid;
+    // A shared test override. Only the Console/Admin SDK may change it.
+    match /settings/world {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    function worldLifetimeSeconds() {
+      let path = /databases/$(database)/documents/settings/world;
+      return exists(path) ? get(path).data.bombLifetimeSeconds : 259200;
+    }
+    function bombExpiry(bomb) {
+      return bomb.createdAt + duration.value(
+        bomb.get('lifetimeSeconds', 259200), 's');
+    }
+    function rewardMatches(bombId, bomb) {
+      let id = bomb.get('roundId', bombId);
+      let path = /databases/$(database)/documents/worldRewards/$(id);
+      let reward = getAfter(path).data;
+      return existsAfter(path)
+        && reward.bombId == bombId
+        && reward.outcome == bomb.status
+        && reward.recipient == (bomb.status == 'defused'
+          ? bomb.resolvedBy : bomb.plantedBy)
+        && reward.points == (bomb.status == 'defused' ? 5 : 10)
+        && reward.createdAt == request.time;
+    }
+
+    // Immutable receipts, atomically coupled to a terminal bomb transition.
+    match /worldRewards/{rewardId} {
+      allow read: if request.auth != null
+        && resource.data.recipient == request.auth.uid;
+      allow create: if request.auth != null && validReward();
+      allow update, delete: if false;
+      function validReward() {
+        let d = request.resource.data;
+        let path = /databases/$(database)/documents/bombs/$(d.bombId);
+        let before = get(path).data;
+        let after = getAfter(path).data;
+        return d.keys().hasAll(['bombId', 'recipient', 'points', 'outcome', 'createdAt'])
+          && d.keys().hasOnly(['bombId', 'recipient', 'points', 'outcome', 'createdAt'])
+          && rewardId == before.get('roundId', d.bombId)
+          && before.active == true && after.active == false
+          && after.status in ['defused', 'exploded']
+          && after.resolvedBy == request.auth.uid
+          && after.resolvedAt == request.time
+          && rewardMatches(d.bombId, after);
       }
+    }
+
+    // GPS proximity is client-side only; request.time is the trusted clock.
+    match /bombs/{bombId} {
+      function uid() { return request.auth.uid; }
       function changedKeys() {
         return request.resource.data.diff(resource.data).affectedKeys();
       }
       function bombLive(bomb) {
-        return bomb.active == true
-          && bomb.createdAt + duration.value(24, 'h') > request.time;
+        return bomb.active == true && bombExpiry(bomb) > request.time;
       }
       function leaseActive(bomb) {
         return bomb.claimedAt + duration.value(10, 'm') > request.time;
       }
-      // Each player owns three slots ({uid}_0..2), which caps live bombs.
-      function ownSlot() {
-        return bombId.matches(uid() + '_[0-2]');
-      }
+      function ownSlot() { return bombId.matches(uid() + '_[0-2]'); }
       function freshBomb() {
         let bomb = request.resource.data;
         let keys = ['lat', 'lng', 'geohash', 'plantedBy', 'status', 'active',
-          'claimedBy', 'claimedAt', 'createdAt'];
+          'claimedBy', 'claimedAt', 'createdAt', 'lifetimeSeconds', 'roundId'];
         return bomb.keys().hasAll(keys) && bomb.keys().hasOnly(keys)
           && bomb.lat is number && bomb.lat >= -90 && bomb.lat <= 90
           && bomb.lng is number && bomb.lng >= -180 && bomb.lng <= 180
           && bomb.geohash is string
           && bomb.geohash.matches('[0-9b-hjkmnp-z]{9}')
-          && bomb.plantedBy == uid()
-          && bomb.status == 'armed'
-          && bomb.active == true
-          && bomb.claimedBy == null
-          && bomb.claimedAt == null
-          && bomb.createdAt == request.time;
+          && bomb.plantedBy == uid() && bomb.status == 'armed'
+          && bomb.active == true && bomb.claimedBy == null
+          && bomb.claimedAt == null && bomb.createdAt == request.time
+          && bomb.lifetimeSeconds is int && bomb.lifetimeSeconds > 0
+          && bomb.lifetimeSeconds <= 2592000
+          && bomb.lifetimeSeconds == worldLifetimeSeconds()
+          && bomb.roundId is string && bomb.roundId.matches('^[a-f0-9]{32}$')
+          && !exists(/databases/$(database)/documents/worldRewards/$(bomb.roundId));
       }
-      // A slot is reused once its bomb is resolved or expired.
+      // Expired bombs must be settled before the slot may be reused.
       function replant() {
-        return ownSlot() && !bombLive(resource.data) && freshBomb();
+        return ownSlot() && resource.data.active == false && freshBomb()
+          && request.resource.data.roundId != resource.data.get('roundId', bombId);
       }
-      // Anyone but the planter may lock a free bomb for one game.
       function claim() {
         let before = resource.data;
         let after = request.resource.data;
-        return before.plantedBy != uid()
-          && bombLive(before)
+        return before.plantedBy != uid() && bombLive(before)
           && (before.status == 'armed'
             || (before.status == 'claimed' && !leaseActive(before)))
           && changedKeys().hasOnly(['status', 'claimedBy', 'claimedAt'])
-          && after.status == 'claimed'
-          && after.claimedBy == uid()
+          && after.status == 'claimed' && after.claimedBy == uid()
           && after.claimedAt == request.time;
       }
-      // An expired lease still counts until another player claims the bomb.
       function heldByCaller() {
         return resource.data.status == 'claimed'
           && resource.data.claimedBy == uid();
       }
       function abandon() {
         let after = request.resource.data;
-        return heldByCaller()
+        return heldByCaller() && bombLive(resource.data)
           && changedKeys().hasOnly(['status', 'claimedBy', 'claimedAt'])
           && after.status == 'armed'
-          && after.claimedBy == null
-          && after.claimedAt == null;
+          && after.claimedBy == null && after.claimedAt == null;
       }
       function resolve() {
         let after = request.resource.data;
-        return heldByCaller()
-          && changedKeys().hasOnly(['status', 'active', 'resolvedBy',
-            'resolvedAt'])
-          && after.status in ['defused', 'exploded']
-          && after.active == false
-          && after.resolvedBy == uid()
-          && after.resolvedAt == request.time;
+        let expired = bombExpiry(resource.data) <= request.time;
+        return resource.data.active == true
+          && ((expired && after.status == 'exploded')
+            || (!expired && heldByCaller() && after.status in ['defused', 'exploded']))
+          && changedKeys().hasOnly(['status', 'active', 'resolvedBy', 'resolvedAt'])
+          && after.active == false && after.resolvedBy == uid()
+          && after.resolvedAt == request.time
+          && rewardMatches(bombId, after);
       }
-
       allow get, list: if request.auth != null;
       allow create: if request.auth != null && ownSlot() && freshBomb();
       allow update: if request.auth != null

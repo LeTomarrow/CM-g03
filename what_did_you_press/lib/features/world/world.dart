@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/widgets.dart';
+import 'package:what_did_you_press/core/world_rules.dart';
 import 'package:what_did_you_press/features/lobby.dart';
 import 'package:what_did_you_press/features/world/radar.dart';
 import 'package:what_did_you_press/services/bomb_service.dart';
@@ -19,7 +20,11 @@ class WorldPage extends ConsumerWidget {
     final planted = await ref.read(worldControllerProvider.notifier).plant();
     if (!planted || !context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Bomba plantada. Dura 24 horas.')),
+      SnackBar(
+        content: Text(
+          'Bomba plantada. Explode em ${formatBombLifetime(ref.read(worldControllerProvider).rules.bombLifetime)}.',
+        ),
+      ),
     );
   }
 
@@ -67,9 +72,18 @@ class WorldPage extends ConsumerWidget {
             StatusLed(color: color),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                'BOMBA ${bomb.code}',
-                style: TextStyle(color: AppColors.textPrimary),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'BOMBA ${bomb.code}',
+                    style: TextStyle(color: AppColors.textPrimary),
+                  ),
+                  Text(
+                    'Explode em ${formatBombLifetime(Duration(seconds: bomb.expiresAt.difference(DateTime.now()).inSeconds.clamp(0, 2592000)))}',
+                    style: TextStyle(color: AppColors.textDim, fontSize: 11),
+                  ),
+                ],
               ),
             ),
             Text(
@@ -107,6 +121,38 @@ class WorldPage extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(24.0),
           children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: glowingCardDecoration(
+                glowColor: AppColors.amber.withValues(alpha: 0.15),
+                borderColor: AppColors.amber.withValues(alpha: 0.5),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${world.points} PONTOS',
+                    style: TextStyle(color: AppColors.amber, fontSize: 28),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '+$defuseRewardPoints por desarmar · +$explosionRewardPoints se a tua bomba explodir',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Novas bombas explodem em ${formatBombLifetime(world.rules.bombLifetime)}.',
+                    style: TextStyle(color: AppColors.textDim, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (world.error != null && position == null)
+              Text(world.error!, style: TextStyle(color: AppColors.danger)),
             if (position == null)
               Container(
                 padding: const EdgeInsets.all(16),

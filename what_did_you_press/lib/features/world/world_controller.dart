@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:what_did_you_press/core/geo.dart';
+import 'package:what_did_you_press/core/world_rules.dart';
 import 'package:what_did_you_press/services/bomb_service.dart';
 import 'package:what_did_you_press/services/service_providers.dart';
 
@@ -18,6 +19,8 @@ class WorldState {
     this.nearby = const [],
     this.uid,
     this.busy = false,
+    this.points = 0,
+    this.rules = const WorldRules(),
     this.error,
   });
 
@@ -29,6 +32,8 @@ class WorldState {
   /// This player's id, to tell their own bombs apart.
   final String? uid;
   final bool busy;
+  final int points;
+  final WorldRules rules;
   final String? error;
 
   WorldState copyWith({
@@ -36,12 +41,16 @@ class WorldState {
     List<Bomb>? nearby,
     String? uid,
     bool? busy,
+    int? points,
+    WorldRules? rules,
     Object? error = _unset,
   }) => WorldState(
     position: position ?? this.position,
     nearby: nearby ?? this.nearby,
     uid: uid ?? this.uid,
     busy: busy ?? this.busy,
+    points: points ?? this.points,
+    rules: rules ?? this.rules,
     error: error == _unset ? this.error : error as String?,
   );
 }
@@ -58,6 +67,13 @@ class WorldController extends Notifier<WorldState> {
   StreamSubscription<Position>? _positionSubscription;
   StreamSubscription<List<Bomb>>? _bombSubscription;
   Position? _queriedAt;
+  StreamSubscription<int>? _pointsSubscription;
+  StreamSubscription<WorldRules>? _rulesSubscription;
+  StreamSubscription<List<Bomb>>? _ownSubscription;
+  Timer? _expiryTimer;
+  List<Bomb> _ownBombs = [];
+  List<Bomb> _observedNearby = [];
+  bool _settling = false;
 
   @override
   WorldState build() {
@@ -65,8 +81,30 @@ class WorldController extends Notifier<WorldState> {
     ref.onDispose(() {
       _positionSubscription?.cancel();
       _bombSubscription?.cancel();
+      _pointsSubscription?.cancel();
+      _rulesSubscription?.cancel();
+      _ownSubscription?.cancel();
+      _expiryTimer?.cancel();
     });
-    Future.microtask(_startLocation);
+    Future.microtask(() {
+      if (!ref.mounted) return;
+      _pointsSubscription = _bombs.watchPoints().listen((points) {
+        if (ref.mounted) {
+          state = state.copyWith(points: points, uid: _bombs.uid);
+        }
+      }, onError: _reportError);
+      _rulesSubscription = _bombs.watchRules().listen((rules) {
+        if (ref.mounted) state = state.copyWith(rules: rules);
+      }, onError: _reportError);
+      _ownSubscription = _bombs.watchOwnBombs().listen((bombs) {
+        _ownBombs = bombs;
+        unawaited(_refreshBombs());
+      }, onError: _reportError);
+      _expiryTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        unawaited(_refreshBombs());
+      });
+      unawaited(_startLocation().catchError(_reportError));
+    });
     return const WorldState();
   }
 
@@ -124,7 +162,8 @@ class WorldController extends Notifier<WorldState> {
         .listen(
           (bombs) {
             if (ref.mounted) {
-              state = state.copyWith(nearby: bombs, uid: _bombs.uid);
+              _observedNearby = bombs;
+              unawaited(_refreshBombs());
             }
           },
           onError: (Object error) {
@@ -133,6 +172,37 @@ class WorldController extends Notifier<WorldState> {
             }
           },
         );
+  }
+
+  void _reportError(Object error) {
+    if (ref.mounted) state = state.copyWith(error: _errorMessage(error));
+  }
+
+  /// Expiry is checked while radar is open, even without new GPS/snapshots.
+  /// Own bombs are included so moving away does not prevent their rewards.
+  Future<void> _refreshBombs() async {
+    if (!ref.mounted) return;
+    final now = DateTime.now();
+    state = state.copyWith(
+      nearby: _observedNearby.where((bomb) => bomb.isLive(now)).toList(),
+      uid: _bombs.uid,
+    );
+    if (_settling) return;
+    _settling = true;
+    try {
+      final expired = {
+        for (final bomb in [..._ownBombs, ..._observedNearby])
+          if (bomb.active && !bomb.expiresAt.isAfter(now)) bomb.id,
+      };
+      for (final id in expired) {
+        if (!ref.mounted) return;
+        await _bombs.settleExpiredBomb(id);
+      }
+    } catch (error) {
+      _reportError(error);
+    } finally {
+      _settling = false;
+    }
   }
 
   /// Plants a bomb where the player stands; true on success.

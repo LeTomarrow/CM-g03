@@ -879,3 +879,23 @@ Perder a chave obriga quem tem a app a desinstalá-la para voltar a atualizar.
 Limites: a app não tem token, por isso **o repositório tem de ser público**
 para os releases serem legíveis. No iOS uma app não se pode atualizar
 sozinha (só App Store/TestFlight): aí as definições mostram só a versão.
+
+## Pontos e prazo das bombas do mundo
+
+`core/world_rules.dart` define o prazo padrão de três dias e as recompensas:
+5 pontos para o operador que desarma, 10 para quem plantou uma bomba que
+explode. `settings/world.bombLifetimeSeconds` permite reduzir o prazo de novas
+bombas para testes sem recompilar; só Console/Admin SDK pode alterar esse
+campo. Cada bomba guarda o prazo e um `roundId` próprios.
+
+`BombService` resolve bomba e recibo `worldRewards/{roundId}` atomicamente.
+As regras validam a transição e o valor; os recibos são imutáveis. O saldo
+observado é a soma dos recibos do jogador. `WorldController` observa saldo,
+configuração, bombas próprias e próximas; verifica expiração a cada cinco
+segundos e pede a resolução ao service. `WorldPage` apenas apresenta saldo,
+incentivos e prazo restante. Não há alteração aos pontos nos widgets.
+
+A expiração é efetiva no prazo, mas a atribuição é processada quando um cliente
+abre o radar ou tenta reutilizar um slot. Processamento à hora exata sem apps
+abertas exigiria um job de backend. Ver `docs/firebase-rooms.md` para testes,
+limites de confiança e atualização das regras.

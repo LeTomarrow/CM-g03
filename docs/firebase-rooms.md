@@ -168,7 +168,9 @@ bombs/{uid}_{0..2}      one of three slots per player, which caps live bombs
   status                armed | claimed | defused | exploded
   active                false once defused or exploded
   claimedBy, claimedAt  current claim; the lease lasts 10 minutes
-  createdAt             server timestamp; the bomb lives 24 hours
+  createdAt             server timestamp; default lifetime is 3 days
+  lifetimeSeconds       lifetime frozen when planted (default 259200)
+  roundId               unique planting ID, retained until the slot is reused
   resolvedBy, resolvedAt  set when defused or exploded
 ```
 
@@ -182,6 +184,43 @@ lease, and that only the claimer resolves. The 50 m radius is checked only on
 the client, since rules cannot see GPS. Nearby bombs are read with geohash
 range queries over the cell and its neighbours, which need the composite
 index in `firestore.indexes.json` (deployed with the rules).
+
+## World points and timed explosions
+
+The radar shows a Firestore-backed score: **5 points** for the operator who
+successfully defuses a world bomb, **10 points** for the planter when it
+explodes (failed game or lifetime expiry). Abandonment gives no points and
+re-arms the bomb. A deadline reached during a game takes precedence over a
+late defuse/abandon result. Normal lobby games do not award world points.
+
+Resolution and an immutable `worldRewards/{roundId}` receipt are written in
+one transaction. Rules check the beneficiary, amount and outcome against the
+bomb transition. A receipt cannot be changed or awarded twice; replacing a
+slot uses a new `roundId` and preserves previous rewards. Points are the sum
+of receipts whose `recipient` is the current authenticated UID. Anonymous
+identity is retained on the installation; reinstalling/clearing app data can
+lose access to that identity. As before, the operator's game outcome is
+trusted: rules cannot run the local puzzle engine or verify GPS.
+
+Bomb lifetime defaults to **259200 seconds (3 days)**. For testing, use the
+Firestore Console (or Emulator UI) to create `settings/world` with the integer
+field `bombLifetimeSeconds: 60`. All clients and rules read this same value;
+players cannot edit it through the app. Allowed values are 1–2592000 seconds.
+Remove the document to restore the default. Changes apply **only to newly
+planted bombs**; each bomb stores its original lifetime. Legacy bombs without
+`lifetimeSeconds` use the three-day default and can be settled once.
+
+The radar checks expiry every five seconds, observing the player's own bombs
+even if they have moved away, plus nearby bombs. Expired bombs leave the radar
+and cannot be claimed. Their rewards are settled while radar is open, on next
+opening it, or before replacing an expired planting slot. No scheduled backend
+is deployed: expiry is logical at the deadline, but if everyone is offline,
+the terminal write and point credit wait for the next settlement. An expired
+slot cannot be overwritten until its explosion has been credited.
+
+Deploy `firestore.rules` with the app update; old clients cannot plant the new
+schema or resolve bombs without a reward receipt. The new queries use default
+single-field indexes and require no additional composite indexes.
 
 ## Checks
 
