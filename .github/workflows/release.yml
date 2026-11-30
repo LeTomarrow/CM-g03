@@ -1,9 +1,8 @@
-# Builds and tests every push to main. When the version in pubspec.yaml has
-# no vX.Y.Z tag yet, it also publishes a GitHub release with the signed APK,
-# which the app finds and installs by itself (lib/services/update_service.dart).
-#
-# To publish: bump `version:` in what_did_you_press/pubspec.yaml and merge
-# into main. The build number comes from the run number, so it always grows.
+# Tests every push to main and publishes a signed APK with an automatic
+# patch version (v0.1.1 -> v0.1.2 -> ...). A higher pubspec version still
+# selects an explicit minor/major release. Reruns of tagged commits skip.
+# The selected version is passed to Flutter, leaving source files unchanged.
+# The build number comes from the run number, so it always grows.
 #
 # Required secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. The app can only read releases
@@ -24,6 +23,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -48,18 +48,14 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-      - name: Read version
+      - name: Test release version selection
+        run: python3 ../.github/scripts/test_release_version.py
+
+      - name: Select release version
         id: version
         run: |
-          version=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
-          test -n "$version" || { echo "::error::No X.Y.Z version in pubspec.yaml"; exit 1; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            echo "v$version is already published; bump the version to release."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+          git fetch origin --tags
+          python3 ../.github/scripts/release_version.py --commit "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Decode keystore
         if: steps.version.outputs.publish == 'true'
@@ -72,11 +68,12 @@ jobs:
       - name: Build APK
         if: steps.version.outputs.publish == 'true'
         env:
+          VERSION: ${{ steps.version.outputs.version }}
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: flutter build apk --release --build-name="$VERSION" --build-number=${{ github.run_number }}
 
       # Updates only install over an APK signed with the same key, so a
       # debug-signed release would strand every player on the old version.
