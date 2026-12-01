@@ -28,6 +28,7 @@ class RoomMessage {
     'ack',
     'start',
     'closed',
+    'rematch',
   };
 
   String encode() => jsonEncode({
@@ -74,6 +75,15 @@ class RoomProtocol {
   /// Set by the host before connecting; guests learn it from host state.
   bool locked = false;
 
+  /// The guest asked to swap roles and the host has not answered yet.
+  bool swapRequested = false;
+
+  /// Guest only: the host answered the last request without swapping.
+  bool swapDeclined = false;
+
+  /// Host only: the guest already left the finished game for the lobby.
+  bool _guestReturned = false;
+
   RoomMessage message(String type) =>
       RoomMessage(session, type, revision, hostRole, locked: locked);
 
@@ -82,23 +92,70 @@ class RoomProtocol {
   }
 
   void swap() {
-    if (!isHost || locked || !{'waiting', 'ready'}.contains(phase)) {
+    if (!isHost || locked || !{'waiting', 'ready', 'rematch'}.contains(phase)) {
       throw StateError('Roles cannot change now');
     }
     hostRole = hostRole == 'defuser' ? 'manual' : 'defuser';
     revision++;
+    swapRequested = false;
+  }
+
+  /// Guest: asks the host to swap. The host answers with its state.
+  void requestSwap() {
+    if (isHost || locked || swapRequested || phase != 'ready') {
+      throw StateError('Roles cannot be requested now');
+    }
+    swapRequested = true;
+    swapDeclined = false;
+  }
+
+  /// Host: keeps a request for the player to answer. Returns false when it
+  /// must be answered right away with the unchanged state.
+  bool receiveSwapRequest(int requestRevision) {
+    if (!isHost || locked || phase != 'ready' || requestRevision != revision) {
+      return false;
+    }
+    swapRequested = true;
+    return true;
   }
 
   void prepare() {
     if (!isHost || phase != 'ready') throw StateError('Room is not ready');
     phase = 'starting';
     revision++;
+    swapRequested = false;
   }
 
   void abortStart() {
     if (!isHost || phase != 'starting') return;
     phase = 'ready';
     revision++;
+  }
+
+  /// This player left a finished game for the lobby, on the same connection.
+  /// The host becomes ready when both are back; the guest learns it by state.
+  void rematch() {
+    if (phase != 'playing') throw StateError('No finished game');
+    phase = 'rematch';
+    swapRequested = false;
+    swapDeclined = false;
+    _tryReady();
+  }
+
+  /// Host only: the guest announced its return, maybe before the host's own.
+  /// Returns whether the room became ready.
+  bool guestReturned() {
+    if (!isHost || !{'playing', 'rematch'}.contains(phase)) return false;
+    _guestReturned = true;
+    return _tryReady();
+  }
+
+  bool _tryReady() {
+    if (!isHost || phase != 'rematch' || !_guestReturned) return false;
+    _guestReturned = false;
+    phase = 'ready';
+    revision++;
+    return true;
   }
 
   /// Guests accept only newer host state. A start must match the prepared state.
@@ -129,6 +186,12 @@ class RoomProtocol {
         message.revision == revision) {
       return false;
     }
+    // Any host state answers a pending request; an unchanged one declines it.
+    swapDeclined =
+        swapRequested &&
+        message.type == 'state' &&
+        message.revision == revision;
+    swapRequested = false;
     revision = message.revision;
     hostRole = message.hostRole;
     locked = message.locked;

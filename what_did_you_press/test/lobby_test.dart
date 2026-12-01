@@ -7,6 +7,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 import 'package:what_did_you_press/core/widgets.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:what_did_you_press/features/game/peer_session.dart';
+import 'package:what_did_you_press/features/game/result.dart';
 import 'package:what_did_you_press/features/lobby.dart';
 import 'package:what_did_you_press/services/room_service.dart';
 import 'package:what_did_you_press/services/service_providers.dart';
@@ -24,15 +27,32 @@ class FakeRooms implements RoomService {
   final String uid;
   final events = StreamController<Room?>.broadcast();
   int closes = 0;
+  String status = 'ready';
+  String? guestUid = 'guest';
+  bool swapRequested = false;
+  final answers = <bool>[];
+
+  @override
+  Future<void> answerSwap(String roomId, {required bool accept}) async =>
+      answers.add(accept);
+
+  @override
+  bool get canRematch => status == 'playing';
+  @override
+  RoomConnection rematch() {
+    status = 'rematch';
+    return const RoomConnection(roomId: '123456', code: '123456');
+  }
 
   Room state(String status) => Room(
     id: '123456',
     code: '123456',
     hostUid: 'host',
-    guestUid: 'guest',
+    guestUid: guestUid,
     status: status,
     expiresAt: DateTime(2099),
     hostRole: PlayerRole.defuser,
+    swapRequested: swapRequested,
   );
 
   @override
@@ -44,7 +64,7 @@ class FakeRooms implements RoomService {
   Future<RoomConnection> joinRoom(String code) => createRoom();
   @override
   Stream<Room?> watchRoom(String id) => Stream<Room?>.multi((controller) {
-    controller.add(state('ready'));
+    controller.add(state(status));
     final subscription = events.stream.listen(controller.add);
     controller.onCancel = subscription.cancel;
   });
@@ -107,5 +127,109 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await rooms.events.close();
+  });
+
+  testWidgets('the host invites by QR code until a guest joins', (
+    tester,
+  ) async {
+    final rooms = FakeRooms('host')..guestUid = null;
+    await tester.pumpWidget(_lobby(rooms));
+    await tester.ensureVisible(find.text('CRIAR'));
+    await tester.tap(find.text('CRIAR'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsOneWidget);
+    rooms.guestUid = 'guest';
+    rooms.events.add(rooms.state('ready'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await rooms.events.close();
+  });
+
+  Future<void> pumpResult(WidgetTester tester, FakeRooms rooms) {
+    final session = PeerSession(
+      service: rooms,
+      roomId: '123456',
+      role: PlayerRole.defuser,
+    );
+    return tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          roomServiceFactoryProvider.overrideWithValue(
+            () => FakeRooms('unused'),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: PeerSessionOwner(
+            session: session,
+            child: ResultPage(
+              defused: true,
+              timeLeft: const Duration(seconds: 30),
+              strikes: 0,
+              session: session,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  testWidgets('playing again returns to the lobby on the open connection', (
+    tester,
+  ) async {
+    final rooms = FakeRooms('host')..status = 'playing';
+    await pumpResult(tester, rooms);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('JOGAR NOVAMENTE'));
+    await tester.pumpAndSettle();
+    expect(find.text('À ESPERA QUE O PARCEIRO VOLTE AO LOBBY'), findsOneWidget);
+    expect(find.text('123456'), findsOneWidget);
+    expect(rooms.closes, 0);
+    // Leaving the lobby is what ends the connection.
+    await tester.pumpWidget(const SizedBox());
+    expect(rooms.closes, 1);
+    await rooms.events.close();
+  });
+
+  testWidgets('the result offers a new room once the partner left', (
+    tester,
+  ) async {
+    final rooms = FakeRooms('host')..status = 'playing';
+    await pumpResult(tester, rooms);
+    await tester.pumpAndSettle();
+    rooms.status = 'closed';
+    rooms.events.add(rooms.state('closed'));
+    await tester.pumpAndSettle();
+    expect(find.text('JOGAR NOVAMENTE'), findsNothing);
+    expect(find.text('NOVA SALA'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    expect(rooms.closes, 1);
+    await rooms.events.close();
+  });
+
+  testWidgets('only the host is asked to accept a role swap', (tester) async {
+    for (final uid in ['host', 'guest']) {
+      final rooms = FakeRooms(uid)..swapRequested = true;
+      await tester.pumpWidget(_lobby(rooms));
+      await tester.ensureVisible(find.text('CRIAR'));
+      await tester.tap(find.text('CRIAR'));
+      await tester.pumpAndSettle();
+      if (uid == 'host') {
+        await tester.ensureVisible(find.text('RECUSAR'));
+        await tester.tap(find.text('RECUSAR'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('ACEITAR'));
+        await tester.pumpAndSettle();
+        expect(rooms.answers, [false, true]);
+      } else {
+        expect(find.text('ACEITAR'), findsNothing);
+        expect(find.textContaining('À espera que o anfitrião'), findsOneWidget);
+        final ask = find.widgetWithText(MenuButton, 'PEDIR TROCA');
+        expect(tester.widget<MenuButton>(ask).enabled, isFalse);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await rooms.events.close();
+    }
   });
 }

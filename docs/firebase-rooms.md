@@ -98,15 +98,22 @@ sessions, message types and stale states are ignored/rejected.
 | --- | --- | --- |
 | `hello` | guest → host | DataChannel is open; send current roles |
 | `state` | host → guest | Apply current revision and roles; lobby is ready |
-| `swap` | guest → host | Request a swap of the revision the guest has seen |
+| `swap` | guest → host | Ask the host to swap the revision the guest has seen |
 | `prepare` | host → guest | Freeze these roles and prepare to start |
 | `ack` | guest → host | Confirm this exact prepared revision and role |
 | `start` | host → guest | Enter the game with those prepared roles |
 | `closed` | either → other | Session is ending |
+| `rematch` | guest → host | Guest left the finished game for the lobby |
+
+After a finished game (`game_finished`) both players may return to the lobby on
+the same DataChannel (phase `rematch`). When both are back the host publishes
+`state` and the room is `ready` again; no Firestore document is involved. A
+world bomb is spent by its game, so its locked room offers no rematch.
 
 For a host swap, the host changes its local role, increments revision and sends
-`state`. For a guest swap, the guest sends `swap`; the host applies it only if
-its revision matches and then broadcasts `state`. This avoids replaying stale
+`state`. For a guest swap, the guest sends `swap`; if its revision matches, the
+host player accepts (new revision) or declines (same revision), and either
+answer is a `state`. This avoids replaying stale
 swap requests. Role changes cannot be applied while starting or playing.
 
 ## Start and deletion

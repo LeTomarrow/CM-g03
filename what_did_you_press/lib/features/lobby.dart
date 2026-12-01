@@ -3,16 +3,23 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:what_did_you_press/services/room_service.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/widgets.dart';
 import 'package:what_did_you_press/core/game_models.dart';
+import 'package:what_did_you_press/core/room_code.dart';
 import 'package:what_did_you_press/features/game/bomb.dart';
+import 'package:what_did_you_press/features/game/game_controller.dart';
+import 'package:what_did_you_press/features/game/peer_session.dart';
 import 'package:what_did_you_press/features/lobby_controller.dart';
 import 'package:what_did_you_press/features/manual/manual.dart';
+import 'package:what_did_you_press/features/scan_room.dart';
 
 class LobbyPage extends ConsumerStatefulWidget {
-  const LobbyPage({super.key, this.bombId});
+  const LobbyPage({super.key, this.bombId, this.session});
+
+  /// Back from a finished game, to play again with the same partner.
+  final PeerSession? session;
 
   /// Open-world bomb claimed by this player, who hosts as the operator.
   final String? bombId;
@@ -28,6 +35,17 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
 
   LobbyController get _controller =>
       ref.read(lobbyControllerProvider(widget.bombId).notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    final session = widget.session;
+    if (session == null) return;
+    // Providers cannot change while the tree is being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _controller.resume(session);
+    });
+  }
 
   @override
   void dispose() {
@@ -74,16 +92,31 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
     );
   }
 
-  void _openGame(LobbySession session) {
+  void _openGame(PeerSession session) {
+    // A previous game may still be animating out; never reuse its state.
+    ref.invalidate(gameControllerProvider);
     final Widget page = session.role == PlayerRole.manual
-        ? ManualPage(transport: session.service)
-        : BombPage(transport: session.service, onFinished: session.onFinished);
+        ? ManualPage(transport: session.service, session: session)
+        : BombPage(
+            transport: session.service,
+            session: session,
+            onFinished: session.onFinished,
+          );
     // Acknowledged peer start; keep the DataChannel alive while playing.
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (context) => _PeerGame(service: session.service, child: page),
+        builder: (context) => PeerSessionOwner(session: session, child: page),
       ),
     );
+  }
+
+  Future<void> _scanCode() async {
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (context) => const ScanRoomPage()),
+    );
+    if (code == null || !mounted) return;
+    _codeController.text = code;
+    await _controller.connect(create: false, code: code);
   }
 
   Future<void> _leaveRoom() async {
@@ -162,6 +195,19 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
                     connection?.code ?? '------',
                     style: TextStyle(color: AppColors.amber, fontSize: 32),
                   ),
+                  if (connection != null &&
+                      isHost &&
+                      room?.guestUid == null) ...[
+                    const SizedBox(height: 12),
+                    // Dark on white, which every camera reads.
+                    QrImageView(
+                      data: roomQrData(connection.code),
+                      size: 180,
+                      backgroundColor: Colors.white,
+                      semanticsLabel: 'QR code da sala ${connection.code}',
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   if (widget.bombId != null || room?.rolesLocked == true)
                     Text(
                       widget.bombId != null
@@ -219,7 +265,7 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
                 children: [
                   Expanded(
                     child: MenuButton(
-                      label: 'TROCAR PAPÉIS',
+                      label: isHost ? 'TROCAR PAPÉIS' : 'PEDIR TROCA',
                       onPressed: _controller.switchRoles,
                       color: AppColors.metalGrey,
                       enabled: !rolesFixed,
@@ -236,6 +282,46 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
                   ),
                 ],
               ),
+              if (room != null && room.swapRequested) ...[
+                const SizedBox(height: 16),
+                Text(
+                  isHost
+                      ? 'O outro jogador quer trocar de papéis.'
+                      : 'À espera que o anfitrião aceite a troca...',
+                  style: const TextStyle(color: AppColors.amber),
+                ),
+                if (isHost) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: MenuButton(
+                          label: 'ACEITAR',
+                          onPressed: () => _controller.answerSwap(accept: true),
+                          color: AppColors.success,
+                          enabled: !busy,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: MenuButton(
+                          label: 'RECUSAR',
+                          onPressed: () =>
+                              _controller.answerSwap(accept: false),
+                          color: AppColors.metalGrey,
+                          enabled: !busy,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ] else if (room != null && room.swapDeclined) ...[
+                const SizedBox(height: 16),
+                const Text(
+                  'O anfitrião recusou a troca de papéis.',
+                  style: TextStyle(color: AppColors.danger),
+                ),
+              ],
             ] else if (widget.bombId == null) ...[
               // A bomb room is created automatically; joining by code is
               // for ordinary rooms only.
@@ -284,6 +370,13 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              MenuButton(
+                label: 'LER QR CODE',
+                onPressed: _scanCode,
+                color: AppColors.metalGrey,
+                enabled: !busy,
+              ),
             ] else if (!busy)
               MenuButton(
                 label: 'CRIAR SALA',
@@ -305,6 +398,7 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
               Text(switch (room.status) {
                 'ready' => 'LIGAÇÃO ENTRE JOGADORES ESTABELECIDA',
                 'starting' => 'A CONFIRMAR O INÍCIO...',
+                'rematch' => 'À ESPERA QUE O PARCEIRO VOLTE AO LOBBY',
                 'closed' => 'LIGAÇÃO ENCERRADA',
                 _ =>
                   room.guestUid == null
@@ -319,25 +413,4 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
       ),
     );
   }
-}
-
-/// Own the peer session after the lobby route is replaced by the game.
-class _PeerGame extends StatefulWidget {
-  const _PeerGame({required this.service, required this.child});
-  final RoomService service;
-  final Widget child;
-
-  @override
-  State<_PeerGame> createState() => _PeerGameState();
-}
-
-class _PeerGameState extends State<_PeerGame> {
-  @override
-  void dispose() {
-    unawaited(widget.service.close());
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
