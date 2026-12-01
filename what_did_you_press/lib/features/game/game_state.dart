@@ -9,8 +9,6 @@ class GameState {
     required this.strikes,
     required this.status,
     required this.loadout,
-    this.manualFocus,
-    this.activeModule,
     this.connectionNotice,
     this.playerName = 'Operador',
     this.partnerName = 'Parceiro',
@@ -32,8 +30,6 @@ class GameState {
   final int strikes;
   final BombEngineStatus status;
   final BombLoadout loadout;
-  final int? manualFocus;
-  final int? activeModule;
   final String? connectionNotice;
   final String playerName;
   final String partnerName;
@@ -78,10 +74,7 @@ class GameState {
     BombEngineStatus? status,
     bool? started,
     BombLoadout? loadout,
-    int? manualFocus,
     String? connectionNotice,
-    int? activeModule,
-    bool clearActiveModule = false,
     String? playerName,
     String? partnerName,
     String? activeHack,
@@ -95,9 +88,7 @@ class GameState {
     status: status ?? this.status,
     started: started ?? this.started,
     loadout: loadout ?? this.loadout,
-    manualFocus: manualFocus ?? this.manualFocus,
     connectionNotice: connectionNotice ?? this.connectionNotice,
-    activeModule: clearActiveModule ? null : activeModule ?? this.activeModule,
     playerName: playerName ?? this.playerName,
     partnerName: partnerName ?? this.partnerName,
     activeHack: clearHack ? null : activeHack ?? this.activeHack,

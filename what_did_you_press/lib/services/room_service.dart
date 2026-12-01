@@ -39,6 +39,7 @@ class RoomService implements GameTransport {
   Future<void> _signalQueue = Future.value();
   bool _remoteDescriptionSet = false;
   bool _signalingClosed = false;
+  bool _mailboxDeleted = false;
   bool _disposed = false;
   Timer? _connectionTimer;
   Timer? _startTimer;
@@ -139,7 +140,9 @@ class RoomService implements GameTransport {
             mailbox.addCandidate(candidate, fromHost: _isHost).catchError((
               Object error,
             ) {
-              if (!_signalingClosed) _fail(error);
+              // ICE has other candidates; losing one must not close the room.
+              // A resent write (lost acknowledgement) is also refused here.
+              debugPrint('RoomService: candidate not published: $error');
             }),
           );
         },
@@ -150,8 +153,8 @@ class RoomService implements GameTransport {
           _fail(roomError('O outro jogador desligou-se.'));
         },
         onFailed: () {
-          // In a game the reconnect window decides; elsewhere it is final.
-          if (_protocol?.phase == 'playing') return;
+          // After a start the reconnect window decides; before it is final.
+          if (_reconnect != null) return;
           _fail(
             roomError('A ligação entre jogadores falhou. Cria uma nova sala.'),
           );
@@ -159,20 +162,35 @@ class RoomService implements GameTransport {
         onDisconnected: _onLinkDown,
         onReconnected: _onLinkUp,
       );
-      if (_isHost) {
-        await link.openChannel();
-        await mailbox.writeOffer(await link.createOffer());
-      }
+      final visible = Completer<void>();
+      visible.future.ignore(); // Only the host waits for it.
       _subscription = mailbox.watch().listen(
         (data) {
+          if (data?['session'] == session && !visible.isCompleted) {
+            visible.complete();
+          }
           _signalQueue = _signalQueue
               .then((_) => _readSignaling(data))
               .catchError((Object error) => _fail(error));
         },
         onError: (Object error) {
+          if (!visible.isCompleted) visible.completeError(error);
           if (!_signalingClosed) _fail(error);
         },
       );
+      if (_isHost) {
+        // Write only once the watch has seen the room. Writing to a document
+        // the local cache does not know makes Firestore drop older watch
+        // updates and report the room as missing.
+        await visible.future.timeout(
+          const Duration(seconds: 15),
+          onTimeout: () => throw roomError(
+            'Não foi possível ligar. Verifica a ligação à Internet.',
+          ),
+        );
+        await link.openChannel();
+        await mailbox.writeOffer(await link.createOffer());
+      }
       _armConnectionTimeout();
     } catch (_) {
       await close();
@@ -183,6 +201,14 @@ class RoomService implements GameTransport {
   Future<void> _readSignaling(Map<String, dynamic>? data) async {
     if (_disposed || _signalingClosed) return;
     if (data == null || data['session'] != _protocol!.session) {
+      // Only the server may say that the room is gone (see RoomMailbox.watch).
+      try {
+        if (await _mailbox!.isReserved(_protocol!.session)) return;
+      } on FirebaseException catch (error) {
+        debugPrint('RoomService: could not confirm closure: $error');
+        return;
+      }
+      if (_disposed || _signalingClosed) return;
       _fail(roomError('O anfitrião encerrou a sala.'));
       return;
     }
@@ -200,8 +226,11 @@ class RoomService implements GameTransport {
       }
     }
     if (!_remoteDescriptionSet) return;
+    // One candidate the native stack rejects (an unreachable interface, an
+    // unsupported transport) must not close the room: ICE uses the others.
     await link.addRemoteCandidates(
       data[_isHost ? 'guestCandidates' : 'hostCandidates'] as List,
+      tolerant: true,
     );
   }
 
@@ -209,7 +238,15 @@ class RoomService implements GameTransport {
     if (_guestUid == null || _connected) return;
     _connectionTimer ??= Timer(const Duration(seconds: 60), () {
       if (!_connected) {
-        _fail(roomError('A ligação demorou demasiado. Cria uma nova sala.'));
+        _fail(
+          roomError(
+            PeerLink.hasRelay
+                ? 'A ligação demorou demasiado. Cria uma nova sala.'
+                : 'Não foi possível ligar os dois telemóveis diretamente. '
+                      'Liguem-se à mesma rede Wi-Fi (sem ser a da '
+                      'universidade) e criem uma nova sala.',
+          ),
+        );
       }
     });
   }
@@ -255,10 +292,8 @@ class RoomService implements GameTransport {
           if (protocol.phase == 'ready') _send('state');
         case 'swap':
           if (protocol.phase != 'ready') return;
-          if (message.revision == protocol.revision && !protocol.locked) {
-            protocol.swap();
-          }
-          _send('state');
+          // The host decides; a stale or locked request is declined at once.
+          if (!protocol.receiveSwapRequest(message.revision)) _send('state');
           _emit();
         case 'ack':
           if (protocol.phase == 'starting' &&
@@ -267,6 +302,9 @@ class RoomService implements GameTransport {
               _startAck?.isCompleted == false) {
             _startAck!.complete();
           }
+        case 'rematch':
+          if (protocol.guestReturned()) _send('state');
+          _emit();
         case 'closed':
           _gameEvents.add(
             GameMessage(
@@ -311,8 +349,47 @@ class RoomService implements GameTransport {
       if (_protocol!.phase != 'ready') {
         throw roomError('A sala ainda não está pronta.');
       }
+      _protocol!.requestSwap();
       _send('swap');
+      _emit();
     }
+  }
+
+  /// Host: answers the guest's pending request to swap roles.
+  Future<void> answerSwap(String roomId, {required bool accept}) async {
+    _checkSession(roomId);
+    final protocol = _protocol!;
+    // The request may be gone: the host swapped or started meanwhile.
+    if (!_isHost || !protocol.swapRequested) return;
+    if (accept) {
+      protocol.swap();
+    } else {
+      protocol.swapRequested = false;
+    }
+    _send('state');
+    _emit();
+  }
+
+  /// Whether a finished game can continue in the lobby with the same partner.
+  /// A world bomb is spent after its game, so its locked room ends with it.
+  bool get canRematch =>
+      !_disposed &&
+      _connected &&
+      _protocol?.phase == 'playing' &&
+      !_protocol!.locked;
+
+  /// Returns to the lobby on the same connection after a finished game. The
+  /// room is ready again once both players did.
+  RoomConnection rematch() {
+    if (!canRematch) throw roomError('O outro jogador já saiu.');
+    _protocol!.rematch();
+    if (!_isHost) {
+      _send('rematch');
+    } else if (_protocol!.phase == 'ready') {
+      _send('state');
+    }
+    _emit();
+    return RoomConnection(roomId: _mailbox!.code, code: _mailbox!.code);
   }
 
   Future<void> startGame(String roomId) async {
@@ -348,8 +425,12 @@ class RoomService implements GameTransport {
     _subscription = null;
   }
 
-  Future<void> _deleteMailbox() =>
-      _mailbox!.deleteIfSession(_protocol!.session);
+  /// Once per session: a rematch starts with the mailbox already gone.
+  Future<void> _deleteMailbox() async {
+    if (_mailboxDeleted) return;
+    await _mailbox!.deleteIfSession(_protocol!.session);
+    _mailboxDeleted = true;
+  }
 
   Future<void> deleteRoom(String roomId) async {
     _checkSession(roomId);
@@ -404,7 +485,7 @@ class RoomService implements GameTransport {
   }
 
   void _onLinkDown() {
-    if (_disposed || _linkDown || _protocol?.phase != 'playing') return;
+    if (_disposed || _linkDown || _reconnect == null) return;
     _linkDown = true;
     _linkStatus.add(false);
     _reconnectDeadline = Timer(_reconnectWindow, () {
@@ -527,6 +608,8 @@ class RoomService implements GameTransport {
       status: _protocol!.phase,
       expiresAt: _expiresAt!,
       rolesLocked: _protocol!.locked,
+      swapRequested: _protocol!.swapRequested,
+      swapDeclined: _protocol!.swapDeclined,
       hostRole: _protocol!.hostRole == 'manual'
           ? PlayerRole.manual
           : PlayerRole.defuser,

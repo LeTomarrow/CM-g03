@@ -18,6 +18,8 @@ class Room {
     required this.expiresAt,
     required this.hostRole,
     this.rolesLocked = false,
+    this.swapRequested = false,
+    this.swapDeclined = false,
   });
   final String id;
   final String code;
@@ -29,6 +31,12 @@ class Room {
 
   /// The host keeps its role, as the operator of an open-world bomb.
   final bool rolesLocked;
+
+  /// The guest's request to swap roles waits for the host's answer.
+  final bool swapRequested;
+
+  /// The host declined this guest's last request.
+  final bool swapDeclined;
 
   PlayerRole roleFor(String uid) {
     if (uid == hostUid) return hostRole;

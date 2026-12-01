@@ -100,15 +100,23 @@ class RoomMailbox {
         ]),
       });
 
-  /// Document data, or null once the host deleted it.
+  /// Document data, or null when it looks deleted.
   ///
-  /// A missing document only counts once the server says so: right after
-  /// the reservation transaction, the local cache can still report the
-  /// room as missing, which used to close a freshly created room.
+  /// Null is only a hint, to be checked with [isReserved]: while this client's
+  /// own writes are in flight, Firestore may discard an older watch update and
+  /// report the room as missing, even outside the cache.
   Stream<Map<String, dynamic>?> watch() => _ref
       .snapshots()
       .where((snapshot) => snapshot.exists || !snapshot.metadata.isFromCache)
       .map((snapshot) => snapshot.data());
+
+  /// Asks the server, bypassing the local cache, whether [session] still owns
+  /// the code. A transaction read is the only one that never uses the cache.
+  Future<bool> isReserved(String session) =>
+      _firestore.runTransaction((tx) async {
+        final snapshot = await tx.get(_ref);
+        return snapshot.data()?['session'] == session;
+      });
 
   /// Deletes the mailbox only if it still belongs to [session].
   Future<void> deleteIfSession(String session) async {

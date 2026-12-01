@@ -21,16 +21,20 @@ import 'package:what_did_you_press/features/game/hack_effects.dart';
 import 'package:what_did_you_press/features/game/game_state.dart';
 import 'package:what_did_you_press/features/game/bomb_engine.dart';
 import 'package:what_did_you_press/features/game/bomb_loadout.dart';
+import 'package:what_did_you_press/features/game/peer_session.dart';
 import 'package:what_did_you_press/services/game_transport.dart';
 import 'package:what_did_you_press/features/app_state.dart';
 
 class BombPage extends ConsumerStatefulWidget {
-  const BombPage({super.key, this.onFinished, this.transport});
+  const BombPage({super.key, this.onFinished, this.transport, this.session});
 
   /// Called once with the final result (defused, exploded or abandoned when
   /// the partner left); this page is gone by then.
   final void Function(BombEngineStatus result)? onFinished;
   final GameTransport? transport;
+
+  /// Kept open for the result, so the same players can go again.
+  final PeerSession? session;
 
   @override
   ConsumerState<BombPage> createState() => _BombPageState();
@@ -101,15 +105,27 @@ class _BombPageState extends ConsumerState<BombPage> {
       // Local result must still be shown if the peer has already disconnected.
     }
     if (!mounted) return;
+    final session = widget.session;
+    // Someone who left on purpose or lost the link has no partner to return to.
+    final rematch = reason == 'game_finished' && session?.canRematch == true
+        ? session
+        : null;
+    final result = ResultPage(
+      defused: defused,
+      timeLeft: game.timeLeft,
+      strikes: game.strikes,
+      abandoned: abandoned,
+      notice: abandoned ? game.connectionNotice : null,
+      session: rematch,
+      world: session?.world ?? false,
+    );
+    // The game's owner must not close it while it is being removed.
+    rematch?.take();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (context) => ResultPage(
-          defused: defused,
-          timeLeft: game.timeLeft,
-          strikes: game.strikes,
-          abandoned: abandoned,
-          notice: abandoned ? game.connectionNotice : null,
-        ),
+        builder: (context) => rematch == null
+            ? result
+            : PeerSessionOwner(session: rematch, child: result),
       ),
       (route) => route.isFirst,
     );
@@ -149,13 +165,11 @@ class _BombPageState extends ConsumerState<BombPage> {
         .loadout
         .modules[moduleIndex];
     final controller = ref.read(gameControllerProvider.notifier);
-    controller.dispatch(ModuleOpened(moduleIndex));
     final solved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (context) => _pageFor(module.type, module.variant),
       ),
     );
-    controller.dispatch(const ModuleClosed());
     if (!mounted || solved == null) return;
     controller.dispatch(
       solved ? SolveModuleRequested(moduleIndex) : StrikeRequested(moduleIndex),
@@ -294,13 +308,6 @@ class _BombPageState extends ConsumerState<BombPage> {
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 18),
               ),
               const SizedBox(height: 16),
-              if (game.manualFocus != null) ...[
-                Text(
-                  'O MANUAL ESTÁ A CONSULTAR: ${game.loadout.modules[game.manualFocus!].type.label}',
-                  style: const TextStyle(color: AppColors.neonBlue),
-                ),
-                const SizedBox(height: 12),
-              ],
               const HackWarning(),
               if (game.linkWarning != null) ...[
                 Container(

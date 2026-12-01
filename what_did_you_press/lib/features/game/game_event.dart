@@ -10,16 +10,6 @@ sealed class GameEvent {
 
 // ── Operator intents ────────────────────────────────────────────────────────
 
-/// The operator opened a module; the manual follows it.
-final class ModuleOpened extends GameEvent {
-  const ModuleOpened(this.index);
-  final int index;
-}
-
-final class ModuleClosed extends GameEvent {
-  const ModuleClosed();
-}
-
 final class SolveModuleRequested extends GameEvent {
   const SolveModuleRequested(this.index);
   final int index;
@@ -51,12 +41,6 @@ final class GameEndAnnounced extends GameEvent {
 }
 
 // ── Manual intents ──────────────────────────────────────────────────────────
-
-/// The manual points the operator to a module.
-final class ManualFocusRequested extends GameEvent {
-  const ManualFocusRequested(this.index);
-  final int index;
-}
 
 /// The manual stopped the active attack in the terminal.
 final class HackCountered extends GameEvent {

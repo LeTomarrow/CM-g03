@@ -9,7 +9,10 @@ class PeerLink {
 
   static const _label = 'room-v1';
 
-  // For arbitrary networks configure a TURN relay; STUN alone is best effort.
+  // STUN alone only works when the phones can reach each other directly. On
+  // mobile data (CGNAT) or campus Wi-Fi (client isolation) the DataChannel
+  // never opens without a TURN relay. WEBRTC_TURN_URL may list several URLs
+  // separated by commas (e.g. UDP, TCP and TLS ports of the same relay).
   static const _stun = String.fromEnvironment(
     'WEBRTC_STUN_URL',
     defaultValue: 'stun:stun.l.google.com:19302',
@@ -41,7 +44,10 @@ class PeerLink {
         {'urls': _stun},
         if (_turn.isNotEmpty)
           {
-            'urls': _turn,
+            'urls': [
+              for (final url in _turn.split(','))
+                if (url.trim().isNotEmpty) url.trim(),
+            ],
             'username': _turnUsername,
             'credential': _turnCredential,
           },
@@ -69,6 +75,9 @@ class PeerLink {
     };
     return link;
   }
+
+  /// Whether this build has a TURN relay for networks without direct routes.
+  static bool get hasRelay => _turn.isNotEmpty;
 
   bool get isOpen => _channel?.state == RTCDataChannelState.RTCDataChannelOpen;
 

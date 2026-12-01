@@ -191,18 +191,6 @@ void main() {
     expect(manual.state.strikes, 1);
   });
 
-  test('module focus is mirrored in both directions', () async {
-    await manual.waitFor((s) => s.loadout.seed == operator.state.loadout.seed);
-
-    operator.controller.dispatch(const ModuleOpened(2));
-    await manual.waitFor((s) => s.activeModule == 2);
-    manual.controller.dispatch(const ManualFocusRequested(1));
-    await operator.waitFor((s) => s.manualFocus == 1);
-
-    operator.controller.dispatch(const ModuleClosed());
-    await manual.waitFor((s) => s.activeModule == null);
-  });
-
   test('defusing every module ends the game on both sides', () async {
     await manual.waitFor((s) => s.loadout.seed == operator.state.loadout.seed);
     for (var index = 0; index < 3; index++) {

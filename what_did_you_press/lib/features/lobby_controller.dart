@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 import 'package:what_did_you_press/features/game/bomb_engine.dart';
+import 'package:what_did_you_press/features/game/peer_session.dart';
 import 'package:what_did_you_press/services/bomb_service.dart';
 import 'package:what_did_you_press/services/room_service.dart';
 import 'package:what_did_you_press/services/service_providers.dart';
@@ -69,13 +70,6 @@ class LobbyState {
   );
 }
 
-/// What the game screens take over once the lobby is left behind.
-typedef LobbySession = ({
-  RoomService service,
-  PlayerRole role,
-  void Function(BombEngineStatus result)? onFinished,
-});
-
 /// One lobby per page; `bombId` is the open-world bomb claimed by this player,
 /// who then hosts as the operator with fixed roles.
 final lobbyControllerProvider = NotifierProvider.autoDispose
@@ -94,6 +88,10 @@ class LobbyController extends Notifier<LobbyState> {
   bool _closureHandled = false;
   bool _handedOff = false;
 
+  /// Session resumed after a game, and this lobby's claim on it.
+  PeerSession? _resumed;
+  int _owner = 0;
+
   @override
   LobbyState build() {
     _roomFactory = ref.read(roomServiceFactoryProvider);
@@ -109,7 +107,12 @@ class LobbyController extends Notifier<LobbyState> {
       // Leaving before the game starts frees the bomb for other players.
       final id = bombId;
       if (id != null) _bombs?.resolveBomb(id, BombOutcome.abandoned).ignore();
-      unawaited(_rooms.close());
+      final resumed = _resumed;
+      if (resumed != null && identical(resumed.service, _rooms)) {
+        resumed.release(_owner);
+      } else {
+        unawaited(_rooms.close());
+      }
     });
     return const LobbyState();
   }
@@ -126,7 +129,8 @@ class LobbyController extends Notifier<LobbyState> {
         room == null ||
         state.opening ||
         bombId != null ||
-        room.rolesLocked;
+        room.rolesLocked ||
+        (!state.isHost && (room.swapRequested || room.status != 'ready'));
   }
 
   Future<void> connect({required bool create, String code = ''}) async {
@@ -156,6 +160,28 @@ class LobbyController extends Notifier<LobbyState> {
       if (ref.mounted) state = state.copyWith(error: _errorMessage(error));
     } finally {
       if (ref.mounted) state = state.copyWith(busy: false);
+    }
+  }
+
+  /// Continues a finished game's connection: same room, same partner.
+  void resume(PeerSession session) {
+    if (!ref.mounted || state.connection != null) return;
+    _owner = session.take();
+    _resumed = session;
+    unawaited(_rooms.close());
+    _rooms = session.service;
+    _closureHandled = false;
+    try {
+      final connection = _rooms.rematch();
+      state = LobbyState(
+        connection: connection,
+        currentUserId: _rooms.currentUserId,
+      );
+      _subscription = _rooms
+          .watchRoom(connection.roomId)
+          .listen(_onRoom, onError: _onRoomError);
+    } catch (error) {
+      _closeLocally(notice: _errorMessage(error));
     }
   }
 
@@ -235,16 +261,24 @@ class LobbyController extends Notifier<LobbyState> {
     await _run(() => _rooms.switchRoles(room.id));
   }
 
+  Future<void> answerSwap({required bool accept}) async {
+    final room = state.room;
+    if (state.busy || room == null) return;
+    await _run(() => _rooms.answerSwap(room.id, accept: accept));
+  }
+
   /// Transfers the live session to the game; this lobby no longer closes it.
-  LobbySession handOff() {
+  PeerSession handOff() {
     final role = state.startedRole;
     if (role == null) throw StateError('The game has not started');
     _handedOff = true;
     final id = bombId;
     final bombs = _bombs;
-    return (
+    return PeerSession(
       service: _rooms,
+      roomId: state.connection!.roomId,
       role: role,
+      world: bombId != null || state.room?.rolesLocked == true,
       // If this fails the claim lease expires and the bomb is re-armed.
       onFinished: id == null || bombs == null
           ? null

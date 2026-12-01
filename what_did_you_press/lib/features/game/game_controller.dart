@@ -107,12 +107,6 @@ class GameController extends Notifier<GameState> {
   Future<void> dispatch(GameEvent event) async {
     if (!ref.mounted) return;
     switch (event) {
-      case ModuleOpened(:final index):
-        _focus(index, source: 'defuser');
-      case ModuleClosed():
-        _focus(null, source: 'defuser');
-      case ManualFocusRequested(:final index):
-        _focus(index, source: 'manual');
       case SolveModuleRequested(:final index):
         _engine?.solveModule(index);
       case StrikeRequested(:final index):
@@ -252,12 +246,6 @@ class GameController extends Notifier<GameState> {
         state = reducePeerCommand(state, message.type, message.payload);
     }
   }
-
-  void _focus(int? index, {required String source}) => _send('command', {
-    'command': 'module_focus',
-    'moduleIndex': index,
-    'source': source,
-  });
 
   /// Sends the operator's drawing at most every 100 ms. Drawing is
   /// presentation input, so it is not part of the authoritative bomb state.

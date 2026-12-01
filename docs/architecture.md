@@ -209,9 +209,9 @@ GameTransport ── RemoteMessageReceived ──┘
 
 Todas as entradas passam por `dispatch(GameEvent)`:
 
-- intents do operador: `ModuleOpened`, `ModuleClosed`, `SolveModuleRequested`,
+- intents do operador: `SolveModuleRequested`,
   `StrikeRequested`, `DrawingChanged`, `DrawingCompleted`, `GameEndAnnounced`;
-- intents do manual: `ManualFocusRequested`, `HackLaunched`, `HackCountered`;
+- intents do manual: `HackLaunched`, `HackCountered`;
 - ambos: `PlayerNameSet`;
 - sistema: `EngineStateReceived`, `RemoteMessageReceived`.
 
@@ -671,7 +671,7 @@ sessão); como o segredo só é visível a quem tem o código da sala, aceita-se
 ### Fase 1 — completar a vertical do jogo
 
 1. ~~Criar `GameTransport` como abstração sobre o DataChannel.~~ Feito.
-2. Expandir o comando `module_focus` para comandos de input específicos de cada módulo.
+2. Criar comandos de input específicos de cada módulo.
 3. ~~Validar revisões e ignorar snapshots antigos.~~ Feito: o manual ignora
    snapshots com revisão menor ou igual à última aplicada. O timer é publicado
    uma vez por segundo, mas módulos resolvidos, falhas e strikes são
