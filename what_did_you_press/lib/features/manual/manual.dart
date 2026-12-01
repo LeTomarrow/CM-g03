@@ -15,13 +15,18 @@ import 'package:what_did_you_press/features/game/game_event.dart';
 import 'package:what_did_you_press/features/game/bomb_loadout.dart';
 import 'package:what_did_you_press/features/game/bomb_engine.dart';
 import 'package:what_did_you_press/features/game/game_state.dart';
+import 'package:what_did_you_press/features/game/peer_session.dart';
+import 'package:what_did_you_press/features/lobby.dart';
 import 'package:what_did_you_press/services/game_transport.dart';
 import 'package:what_did_you_press/features/app_state.dart';
 
 class ManualPage extends ConsumerStatefulWidget {
-  const ManualPage({super.key, this.transport});
+  const ManualPage({super.key, this.transport, this.session});
 
   final GameTransport? transport;
+
+  /// Lets the same players go again after the game.
+  final PeerSession? session;
 
   @override
   ConsumerState<ManualPage> createState() => _ManualPageState();
@@ -73,24 +78,21 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     super.dispose();
   }
 
-  void _scrollToDefuserModule(GameState next) {
-    final index = next.activeModule;
-    if (index == null || index < 0 || index >= next.loadout.modules.length) {
-      return;
-    }
-    final key = _sectionKeys[next.loadout.modules[index].type];
-    final target = key?.currentContext;
+  /// The reader picks the section, from what the operator describes.
+  void _goToSection(ModuleType type) {
+    final target = _sectionKeys[type]?.currentContext;
     if (target == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        Scrollable.ensureVisible(
-          target,
-          duration: const Duration(milliseconds: 350),
-          alignment: 0.12,
-        );
-      }
-    });
+    Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 350),
+    );
   }
+
+  void _goToIndex() => _scrollController.animateTo(
+    0,
+    duration: const Duration(milliseconds: 350),
+    curve: Curves.ease,
+  );
 
   /// The "continuous vibration" attack buzzes this phone until countered.
   void _syncHackVibration(bool active) {
@@ -120,6 +122,15 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     ref.read(gameControllerProvider.notifier).dispatch(const HackCountered());
   }
 
+  void _rematch(PeerSession session) {
+    session.take(); // The lobby keeps the connection.
+    // The terminal may be open above this page.
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (context) => LobbyPage(session: session)),
+      (route) => route.isFirst,
+    );
+  }
+
   Future<void> _confirmLeave() async {
     final leave = await confirmLeaveGame(
       context,
@@ -133,7 +144,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     Color color,
     List<Widget> children, {
     Key? key,
-    bool highlighted = false,
   }) {
     return Container(
       key: key,
@@ -142,13 +152,7 @@ class _ManualPageState extends ConsumerState<ManualPage> {
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: highlighted ? color : AppColors.metalGrey,
-          width: highlighted ? 2 : 1,
-        ),
-        boxShadow: highlighted
-            ? [BoxShadow(color: color.withValues(alpha: 0.22), blurRadius: 18)]
-            : null,
+        border: Border.all(color: AppColors.metalGrey),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -250,7 +254,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
 
   Widget _buildBombStatus() {
     final game = ref.watch(gameControllerProvider);
-    final controller = ref.read(gameControllerProvider.notifier);
     return _buildSection('BOMBA EM DIRETO', AppColors.danger, [
       if (game.linkWarning != null)
         Text(game.linkWarning!, style: const TextStyle(color: AppColors.amber)),
@@ -268,41 +271,40 @@ class _ManualPageState extends ConsumerState<ManualPage> {
         const Text('BOMBA EXPLODIU', style: TextStyle(color: AppColors.danger)),
       _buildRow('TEMPO', formatTime(game.timeLeft)),
       _buildRow('STRIKES', '${game.strikes}/3'),
-      for (var index = 0; index < game.loadout.modules.length; index++)
-        _buildModuleStatusRow(
-          game.loadout.modules[index],
-          () => controller.dispatch(ManualFocusRequested(index)),
-        ),
+      for (final module in game.loadout.modules) _buildModuleStatusRow(module),
     ]);
   }
 
-  Widget _buildModuleStatusRow(BombModuleState module, VoidCallback onFocus) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              module.type.label,
-              style: TextStyle(color: AppColors.textPrimary),
+  /// Doubles as the index: it leads to the module's section.
+  Widget _buildModuleStatusRow(BombModuleState module) {
+    return InkWell(
+      onTap: () => _goToSection(module.type),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                module.type.label,
+                style: TextStyle(color: AppColors.textPrimary),
+              ),
             ),
-          ),
-          Text(
-            module.solved
-                ? 'RESOLVIDO'
-                : module.failureCount == 0
-                ? 'PENDENTE'
-                : 'FALHAS: ${module.failureCount}',
-            style: TextStyle(color: AppColors.amber),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: 'Focar este módulo no defuser',
-            onPressed: module.solved ? null : onFocus,
-            icon: const Icon(Icons.visibility, size: 18),
-            color: AppColors.neonBlue,
-          ),
-        ],
+            Text(
+              module.solved
+                  ? 'RESOLVIDO'
+                  : module.failureCount == 0
+                  ? 'PENDENTE'
+                  : 'FALHAS: ${module.failureCount}',
+              style: TextStyle(color: AppColors.amber),
+            ),
+            const SizedBox(width: 8),
+            const Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: AppColors.neonBlue,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -344,7 +346,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     final game = ref.watch(gameControllerProvider);
     final visibleHack = game.hack;
     ref.listen<GameState>(gameControllerProvider, (_, next) {
-      _scrollToDefuserModule(next);
       _syncHackVibration(next.hack == HackType.vibration);
       final notice = next.connectionNotice;
       if (notice == null || notice == _shownConnectionNotice || !mounted) {
@@ -354,41 +355,40 @@ class _ManualPageState extends ConsumerState<ManualPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final pageNavigator = Navigator.of(context);
-        showDialog<void>(
+        final finished =
+            notice == 'A bomba foi desarmada.' || notice == 'A bomba explodiu.';
+        showDialog<bool>(
           context: context,
           barrierDismissible: false,
           builder: (context) => AlertDialog(
             backgroundColor: AppColors.card,
-            title: Text(
-              notice == 'A bomba foi desarmada.' ||
-                      notice == 'A bomba explodiu.'
-                  ? 'FIM DE JOGO'
-                  : 'LIGAÇÃO TERMINADA',
-            ),
+            title: Text(finished ? 'FIM DE JOGO' : 'LIGAÇÃO TERMINADA'),
             content: Text(notice),
             actions: [
+              if (finished)
+                RematchBuilder(
+                  session: widget.session,
+                  builder: (context, available) => available
+                      ? TextButton(
+                          onPressed: () => Navigator.of(context).pop(true),
+                          child: const Text('JOGAR NOVAMENTE'),
+                        )
+                      : const SizedBox.shrink(),
+                ),
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: Text(
-                  notice == 'A bomba foi desarmada.' ||
-                          notice == 'A bomba explodiu.'
-                      ? 'VOLTAR AO MENU'
-                      : 'VOLTAR AO MENU',
-                ),
+                child: const Text('VOLTAR AO MENU'),
               ),
             ],
           ),
-        ).then((_) {
-          if (mounted && pageNavigator.canPop()) pageNavigator.pop();
+        ).then((again) {
+          if (!mounted) return;
+          final session = widget.session;
+          if (again == true && session != null) return _rematch(session);
+          if (pageNavigator.canPop()) pageNavigator.pop();
         });
       });
     });
-    final activeType =
-        game.activeModule == null ||
-            game.activeModule! >= game.loadout.modules.length
-        ? null
-        : game.loadout.modules[game.activeModule!].type;
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -401,6 +401,11 @@ class _ManualPageState extends ConsumerState<ManualPage> {
           foregroundColor: AppColors.neonBlue,
           title: Text('MANUAL · ${game.partnerName}'),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.list),
+              tooltip: 'Voltar ao índice',
+              onPressed: _goToIndex,
+            ),
             IconButton(
               icon: const Icon(Icons.terminal),
               tooltip: 'Abrir terminal',
@@ -419,179 +424,176 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                   children: [
                     HackShake(
                       active: visibleHack == HackType.vibration,
-                      child: ListView(
+                      // Not lazy: a section can be scrolled to only once built.
+                      child: SingleChildScrollView(
                         controller: _scrollController,
                         padding: const EdgeInsets.all(24.0),
-                        children: [
-                          if (widget.transport != null) _buildBombStatus(),
-                          _buildSection(
-                            ModuleType.gyro.label,
-                            ModuleType.gyro.color,
-                            [
-                              _buildText(
-                                'Com o telemóvel na vertical, roda-o até ao ângulo indicado.',
-                              ),
-                              _buildText(
-                                'Pede ao operador os quatro símbolos, da esquerda '
-                                'para a direita, e calcula o ângulo:',
-                              ),
-                              for (int i = 0; i < angleRules.length; i++)
-                                _buildText('${i + 1}. ${angleRules[i]}'),
-                            ],
-                            key: _sectionKeys[ModuleType.gyro],
-                            highlighted: activeType == ModuleType.gyro,
-                          ),
-                          _buildSection(
-                            ModuleType.compass.label,
-                            ModuleType.compass.color,
-                            [
-                              _buildText(
-                                'Pede ao operador os quatro números e descobre para '
-                                'que ponto cardeal deve virar o telemóvel:',
-                              ),
-                              for (int i = 0; i < compassRules.length; i++)
-                                _buildText('${i + 1}. ${compassRules[i]}'),
-                            ],
-                            key: _sectionKeys[ModuleType.compass],
-                            highlighted: activeType == ModuleType.compass,
-                          ),
-                          _buildSection(
-                            ModuleType.morse.label,
-                            ModuleType.morse.color,
-                            [
-                              _buildText(
-                                'Descodifica a palavra e indica a frequência.',
-                              ),
-                              for (final entry in morseFrequencies.entries)
-                                _buildRow(entry.key, entry.value),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 16,
-                                runSpacing: 4,
-                                children: [
-                                  for (final entry in morseCode.entries)
-                                    Text(
-                                      '${entry.key} ${entry.value}',
-                                      style: TextStyle(
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                            key: _sectionKeys[ModuleType.morse],
-                            highlighted: activeType == ModuleType.morse,
-                          ),
-                          _buildSection(
-                            ModuleType.symbols.label,
-                            ModuleType.symbols.color,
-                            [
-                              for (int i = 0; i < symbolRules.length; i++)
-                                _buildText('${i + 1}. ${symbolRules[i]}'),
-                            ],
-                            key: _sectionKeys[ModuleType.symbols],
-                            highlighted: activeType == ModuleType.symbols,
-                          ),
-                          _buildSection(
-                            ModuleType.arPanels.label,
-                            ModuleType.arPanels.color,
-                            [
-                              _buildText(
-                                'Módulo de realidade aumentada: o operador vê 8 '
-                                'painéis à volta dele, através da câmara.',
-                              ),
-                              for (int i = 0; i < arPanelRules.length; i++)
-                                _buildText('${i + 1}. ${arPanelRules[i]}'),
-                            ],
-                            key: _sectionKeys[ModuleType.arPanels],
-                            highlighted: activeType == ModuleType.arPanels,
-                          ),
-                          _buildSection(
-                            ModuleType.arDetector.label,
-                            ModuleType.arDetector.color,
-                            [
-                              _buildText(
-                                'Módulo de realidade aumentada: uma peça está '
-                                'escondida algures à volta do operador.',
-                              ),
-                              for (int i = 0; i < arDetectorRules.length; i++)
-                                _buildText('${i + 1}. ${arDetectorRules[i]}'),
-                            ],
-                            key: _sectionKeys[ModuleType.arDetector],
-                            highlighted: activeType == ModuleType.arDetector,
-                          ),
-                          _buildSection(
-                            ModuleType.switches.label,
-                            ModuleType.switches.color,
-                            [
-                              _buildText(
-                                'Pede ao operador a cor e a posição inicial de cada '
-                                'interruptor, da esquerda para a direita.',
-                              ),
-                              for (int i = 0; i < switchRules.length; i++)
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (widget.transport != null) _buildBombStatus(),
+                            _buildSection(
+                              ModuleType.gyro.label,
+                              ModuleType.gyro.color,
+                              [
                                 _buildText(
-                                  i == 0
-                                      ? switchRules[i]
-                                      : '$i. ${switchRules[i]}',
+                                  'Com o telemóvel na vertical, roda-o até ao ângulo indicado.',
                                 ),
-                            ],
-                            key: _sectionKeys[ModuleType.switches],
-                            highlighted: activeType == ModuleType.switches,
-                          ),
-                          _buildSection(
-                            ModuleType.drawing.label,
-                            ModuleType.drawing.color,
-                            [
-                              _buildText(
-                                'O operador desenha o símbolo que vê, mas não vê o '
-                                'próprio traço. Encontra-o abaixo — os símbolos de '
-                                'cada família só diferem num pormenor — e diz-lhe que '
-                                'fio cortar. Os fios dele estão por uma ordem '
-                                'aleatória: pede-lha quando a regra depende da posição.',
-                              ),
-                              _buildText(wireRulesNote),
-                              const SizedBox(height: 12),
-                              Text(
-                                'DESENHO DO OPERADOR (EM DIRETO)',
-                                style: TextStyle(
-                                  color: AppColors.textSecondary,
+                                _buildText(
+                                  'Pede ao operador os quatro símbolos, da esquerda '
+                                  'para a direita, e calcula o ângulo:',
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: AppColors.background,
-                                  border: Border.all(
-                                    color: AppColors.metalGrey,
-                                  ),
-                                ),
-                                child: ValueListenableBuilder<List<Stroke>>(
-                                  valueListenable: liveDrawing,
-                                  builder: (context, strokes, _) => DrawingView(
-                                    strokes: strokes,
-                                    color: AppColors.neonPurple,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              for (final glyph in glyphs) _buildGlyph(glyph),
-                            ],
-                            key: _sectionKeys[ModuleType.drawing],
-                            highlighted: activeType == ModuleType.drawing,
-                          ),
-                          _buildSection('HACKERS', AppColors.textPrimary, [
-                            for (final type in HackType.values)
-                              _buildRow(type.symptom, type.command),
-                            const SizedBox(height: 12),
-                            _buildText(
-                              'Durante um ataque abre o terminal (ícone no topo) e '
-                              'escreve "analisar": diz-te o ataque e o comando que '
-                              'o trava. No apagão mostra a senha cifrada: recua '
-                              'cada letra o número de posições do desvio (ex.: '
-                              'desvio +2, D → B).',
+                                for (int i = 0; i < angleRules.length; i++)
+                                  _buildText('${i + 1}. ${angleRules[i]}'),
+                              ],
+                              key: _sectionKeys[ModuleType.gyro],
                             ),
-                          ]),
-                        ],
+                            _buildSection(
+                              ModuleType.compass.label,
+                              ModuleType.compass.color,
+                              [
+                                _buildText(
+                                  'Pede ao operador os quatro números e descobre para '
+                                  'que ponto cardeal deve virar o telemóvel:',
+                                ),
+                                for (int i = 0; i < compassRules.length; i++)
+                                  _buildText('${i + 1}. ${compassRules[i]}'),
+                              ],
+                              key: _sectionKeys[ModuleType.compass],
+                            ),
+                            _buildSection(
+                              ModuleType.morse.label,
+                              ModuleType.morse.color,
+                              [
+                                _buildText(
+                                  'Descodifica a palavra e indica a frequência.',
+                                ),
+                                for (final entry in morseFrequencies.entries)
+                                  _buildRow(entry.key, entry.value),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 16,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (final entry in morseCode.entries)
+                                      Text(
+                                        '${entry.key} ${entry.value}',
+                                        style: TextStyle(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              key: _sectionKeys[ModuleType.morse],
+                            ),
+                            _buildSection(
+                              ModuleType.symbols.label,
+                              ModuleType.symbols.color,
+                              [
+                                for (int i = 0; i < symbolRules.length; i++)
+                                  _buildText('${i + 1}. ${symbolRules[i]}'),
+                              ],
+                              key: _sectionKeys[ModuleType.symbols],
+                            ),
+                            _buildSection(
+                              ModuleType.arPanels.label,
+                              ModuleType.arPanels.color,
+                              [
+                                _buildText(
+                                  'Módulo de realidade aumentada: o operador vê 8 '
+                                  'painéis à volta dele, através da câmara.',
+                                ),
+                                for (int i = 0; i < arPanelRules.length; i++)
+                                  _buildText('${i + 1}. ${arPanelRules[i]}'),
+                              ],
+                              key: _sectionKeys[ModuleType.arPanels],
+                            ),
+                            _buildSection(
+                              ModuleType.arDetector.label,
+                              ModuleType.arDetector.color,
+                              [
+                                _buildText(
+                                  'Módulo de realidade aumentada: uma peça está '
+                                  'escondida algures à volta do operador.',
+                                ),
+                                for (int i = 0; i < arDetectorRules.length; i++)
+                                  _buildText('${i + 1}. ${arDetectorRules[i]}'),
+                              ],
+                              key: _sectionKeys[ModuleType.arDetector],
+                            ),
+                            _buildSection(
+                              ModuleType.switches.label,
+                              ModuleType.switches.color,
+                              [
+                                _buildText(
+                                  'Pede ao operador a cor e a posição inicial de cada '
+                                  'interruptor, da esquerda para a direita.',
+                                ),
+                                for (int i = 0; i < switchRules.length; i++)
+                                  _buildText(
+                                    i == 0
+                                        ? switchRules[i]
+                                        : '$i. ${switchRules[i]}',
+                                  ),
+                              ],
+                              key: _sectionKeys[ModuleType.switches],
+                            ),
+                            _buildSection(
+                              ModuleType.drawing.label,
+                              ModuleType.drawing.color,
+                              [
+                                _buildText(
+                                  'O operador desenha o símbolo que vê, mas não vê o '
+                                  'próprio traço. Encontra-o abaixo — os símbolos de '
+                                  'cada família só diferem num pormenor — e diz-lhe que '
+                                  'fio cortar. Os fios dele estão por uma ordem '
+                                  'aleatória: pede-lha quando a regra depende da posição.',
+                                ),
+                                _buildText(wireRulesNote),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'DESENHO DO OPERADOR (EM DIRETO)',
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Container(
+                                  decoration: BoxDecoration(
+                                    color: AppColors.background,
+                                    border: Border.all(
+                                      color: AppColors.metalGrey,
+                                    ),
+                                  ),
+                                  child: ValueListenableBuilder<List<Stroke>>(
+                                    valueListenable: liveDrawing,
+                                    builder: (context, strokes, _) =>
+                                        DrawingView(
+                                          strokes: strokes,
+                                          color: AppColors.neonPurple,
+                                        ),
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                for (final glyph in glyphs) _buildGlyph(glyph),
+                              ],
+                              key: _sectionKeys[ModuleType.drawing],
+                            ),
+                            _buildSection('HACKERS', AppColors.textPrimary, [
+                              for (final type in HackType.values)
+                                _buildRow(type.symptom, type.command),
+                              const SizedBox(height: 12),
+                              _buildText(
+                                'Durante um ataque abre o terminal (ícone no topo) e '
+                                'escreve "analisar": diz-te o ataque e o comando que '
+                                'o trava. No apagão mostra a senha cifrada: recua '
+                                'cada letra o número de posições do desvio (ex.: '
+                                'desvio +2, D → B).',
+                              ),
+                            ]),
+                          ],
+                        ),
                       ),
                     ),
                     if (visibleHack == HackType.lights)

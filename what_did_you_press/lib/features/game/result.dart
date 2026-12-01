@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 import 'package:what_did_you_press/core/widgets.dart';
+import 'package:what_did_you_press/features/game/peer_session.dart';
 import 'package:what_did_you_press/features/lobby.dart';
+import 'package:what_did_you_press/features/world/world.dart';
 
 class ResultPage extends StatelessWidget {
   const ResultPage({
@@ -12,6 +14,8 @@ class ResultPage extends StatelessWidget {
     required this.strikes,
     this.abandoned = false,
     this.notice,
+    this.session,
+    this.world = false,
   });
 
   final bool defused;
@@ -19,6 +23,21 @@ class ResultPage extends StatelessWidget {
   final int strikes;
   final bool abandoned;
   final String? notice;
+
+  /// Set while the partner may still be there for another game.
+  final PeerSession? session;
+
+  /// The bomb of the map is spent, so the way on is the map, not a rematch.
+  final bool world;
+
+  void _open(BuildContext context, Widget page) => Navigator.of(
+    context,
+  ).pushReplacement(MaterialPageRoute(builder: (context) => page));
+
+  void _rematch(BuildContext context, PeerSession session) {
+    session.take(); // The lobby keeps the connection.
+    _open(context, LobbyPage(session: session));
+  }
 
   Widget _buildStat(String label, String value, Color color) {
     return Expanded(
@@ -94,13 +113,23 @@ class ResultPage extends StatelessWidget {
                 ],
               ),
               const Spacer(),
-              MenuButton(
-                label: 'JOGAR NOVAMENTE',
-                onPressed: () => Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(builder: (context) => const LobbyPage()),
+              if (world)
+                MenuButton(
+                  label: 'VOLTAR AO MAPA',
+                  onPressed: () => _open(context, const WorldPage()),
+                  color: AppColors.neonBlue,
+                )
+              else
+                RematchBuilder(
+                  session: session,
+                  builder: (context, available) => MenuButton(
+                    label: available ? 'JOGAR NOVAMENTE' : 'NOVA SALA',
+                    onPressed: () => available
+                        ? _rematch(context, session!)
+                        : _open(context, const LobbyPage()),
+                    color: AppColors.neonBlue,
+                  ),
                 ),
-                color: AppColors.neonBlue,
-              ),
               const SizedBox(height: 16),
               MenuButton(
                 label: 'MENU',

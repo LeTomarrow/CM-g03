@@ -73,7 +73,18 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --build-name="$VERSION" --build-number=${{ github.run_number }}
+          # Optional TURN relay; without it players on mobile data or campus
+          # Wi-Fi cannot connect. The credentials end up inside the APK, so
+          # use a free/limited relay account, never a paid master key.
+          WEBRTC_TURN_URL: ${{ secrets.WEBRTC_TURN_URL }}
+          WEBRTC_TURN_USERNAME: ${{ secrets.WEBRTC_TURN_USERNAME }}
+          WEBRTC_TURN_CREDENTIAL: ${{ secrets.WEBRTC_TURN_CREDENTIAL }}
+        run: |
+          test -n "$WEBRTC_TURN_URL" || echo "::warning::No TURN relay: rooms only connect on networks with direct routes"
+          flutter build apk --release --build-name="$VERSION" --build-number=${{ github.run_number }} \
+            --dart-define=WEBRTC_TURN_URL="$WEBRTC_TURN_URL" \
+            --dart-define=WEBRTC_TURN_USERNAME="$WEBRTC_TURN_USERNAME" \
+            --dart-define=WEBRTC_TURN_CREDENTIAL="$WEBRTC_TURN_CREDENTIAL"
 
       # Updates only install over an APK signed with the same key, so a
       # debug-signed release would strand every player on the old version.

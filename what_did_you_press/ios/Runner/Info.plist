@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Os módulos de realidade aumentada mostram a câmara por trás dos objetos virtuais.</string>
+	<string>Os módulos de realidade aumentada mostram a câmara por trás dos objetos virtuais, e o lobby lê o QR code de uma sala.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

@@ -149,34 +149,6 @@ void main() {
   });
 
   group('reducePeerCommand', () {
-    test('module focus is bounded and depends on the source', () {
-      final state = _started();
-      final manual = reducePeerCommand(state, 'command', {
-        'command': 'module_focus',
-        'moduleIndex': 2,
-        'source': 'manual',
-      });
-      expect(manual.manualFocus, 2);
-      final opened = reducePeerCommand(state, 'command', {
-        'command': 'module_focus',
-        'moduleIndex': 1,
-        'source': 'defuser',
-      });
-      expect(opened.activeModule, 1);
-      final closed = reducePeerCommand(opened, 'command', {
-        'command': 'module_focus',
-        'moduleIndex': null,
-        'source': 'defuser',
-      });
-      expect(closed.activeModule, isNull);
-      final outOfRange = reducePeerCommand(state, 'command', {
-        'command': 'module_focus',
-        'moduleIndex': 9,
-        'source': 'manual',
-      });
-      expect(identical(outOfRange, state), isTrue);
-    });
-
     test('partner name and hacks update the state', () {
       final named = reducePeerCommand(GameState.initial(), 'command', {
         'command': 'player_name',

@@ -10,7 +10,14 @@ class GameMessage {
   });
 
   static const maxBytes = 32768;
-  static const types = {'snapshot', 'command', 'drawing', 'ended', 'ping', 'hack'};
+  static const types = {
+    'snapshot',
+    'command',
+    'drawing',
+    'ended',
+    'ping',
+    'hack',
+  };
 
   final String session;
   final String type;

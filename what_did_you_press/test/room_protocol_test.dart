@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:what_did_you_press/core/room_code.dart';
 import 'package:what_did_you_press/services/room_protocol.dart';
 import 'package:what_did_you_press/services/game_protocol.dart';
 
@@ -102,5 +103,104 @@ void main() {
       () => GameMessage.decode(message.encode(), 'other'),
       throwsFormatException,
     );
+  });
+
+  group('rematch', () {
+    RoomProtocol playing({required bool host}) =>
+        RoomProtocol(session: 'a' * 32, isHost: host)..phase = 'playing';
+
+    void deliverState(RoomProtocol host, RoomProtocol guest) {
+      final wire = host.message('state').encode();
+      expect(guest.apply(RoomMessage.decode(wire, 'a' * 32)), isTrue);
+    }
+
+    test('is ready once both are back, whoever returns first', () {
+      for (final hostFirst in [true, false]) {
+        final host = playing(host: true);
+        final guest = playing(host: false);
+        if (hostFirst) host.rematch();
+        guest.rematch();
+        expect(host.guestReturned(), hostFirst);
+        if (!hostFirst) {
+          expect(host.phase, 'playing');
+          host.rematch();
+        }
+        expect(host.phase, 'ready');
+        deliverState(host, guest);
+        expect(guest.phase, 'ready');
+        host.swap();
+        host.prepare();
+        guest.apply(host.message('prepare'));
+        expect(guest.phase, 'starting');
+        expect(guest.hostRole, 'manual');
+      }
+    });
+
+    test('needs a fresh return for every game', () {
+      final host = playing(host: true);
+      host.guestReturned();
+      host.rematch();
+      host.phase = 'playing';
+      host.rematch();
+      expect(host.phase, 'rematch');
+    });
+
+    test('is refused outside a game', () {
+      final host = RoomProtocol(session: 'a' * 32, isHost: true)..connected();
+      expect(host.rematch, throwsStateError);
+      expect(host.guestReturned(), isFalse);
+      expect(host.phase, 'ready');
+    });
+  });
+
+  test('room QR codes carry exactly one six-digit code', () {
+    expect(parseRoomQr(roomQrData('123456')), '123456');
+    expect(parseRoomQr('123456'), '123456');
+    for (final other in [null, '', '12345', '1234567', 'https://x/123456']) {
+      expect(parseRoomQr(other), isNull);
+    }
+  });
+
+  group('a guest swap request', () {
+    late RoomProtocol host;
+    late RoomProtocol guest;
+    setUp(() {
+      host = RoomProtocol(session: 'abc', isHost: true)..connected();
+      guest = RoomProtocol(session: 'abc', isHost: false)..connected();
+      guest.requestSwap();
+    });
+
+    test('changes nothing until the host accepts', () {
+      expect(host.receiveSwapRequest(guest.revision), isTrue);
+      expect(host.hostRole, 'defuser');
+      expect(guest.requestSwap, throwsStateError);
+      host.swap();
+      guest.apply(host.message('state'));
+      expect(guest.hostRole, 'manual');
+      expect(host.swapRequested || guest.swapRequested, isFalse);
+      expect(guest.swapDeclined, isFalse);
+    });
+
+    test('is declined by an unchanged state and can be repeated', () {
+      host.receiveSwapRequest(guest.revision);
+      guest.apply(host.message('state'));
+      expect(guest.hostRole, 'defuser');
+      expect(guest.swapRequested, isFalse);
+      expect(guest.swapDeclined, isTrue);
+      guest.requestSwap();
+      expect(guest.swapDeclined, isFalse);
+    });
+
+    test('is dropped when stale, locked or when the game starts', () {
+      expect(host.receiveSwapRequest(guest.revision + 1), isFalse);
+      host.locked = true;
+      expect(host.receiveSwapRequest(guest.revision), isFalse);
+      host.locked = false;
+      host.receiveSwapRequest(guest.revision);
+      host.prepare();
+      guest.apply(host.message('prepare'));
+      expect(host.swapRequested || guest.swapRequested, isFalse);
+      expect(guest.swapDeclined, isFalse);
+    });
   });
 }

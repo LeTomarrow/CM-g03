@@ -135,16 +135,5 @@ GameState reducePeerCommand(
         ? state.copyWith(partnerName: name)
         : state;
   }
-  if (!state.started || command != 'module_focus') return state;
-  final index = payload['moduleIndex'];
-  final fromOperator = payload['source'] == 'defuser';
-  if (fromOperator && index == null) {
-    return state.copyWith(clearActiveModule: true);
-  }
-  if (index is! int || index < 0 || index >= state.loadout.modules.length) {
-    return state;
-  }
-  return fromOperator
-      ? state.copyWith(activeModule: index)
-      : state.copyWith(manualFocus: index);
+  return state;
 }
