@@ -78,31 +78,21 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     super.dispose();
   }
 
-  ModuleType? _activeType(GameState? game) {
-    final index = game?.activeModule;
-    if (index == null || index < 0 || index >= game!.loadout.modules.length) {
-      return null;
-    }
-    return game.loadout.modules[index].type;
-  }
-
-  /// Follows the operator only when they open another module. The timer also
-  /// changes the state every second, and must not undo the reader's scrolling.
-  void _scrollToDefuserModule(GameState? previous, GameState next) {
-    final type = _activeType(next);
-    if (type == null || type == _activeType(previous)) return;
+  /// The reader picks the section, from what the operator describes.
+  void _goToSection(ModuleType type) {
     final target = _sectionKeys[type]?.currentContext;
     if (target == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        Scrollable.ensureVisible(
-          target,
-          duration: const Duration(milliseconds: 350),
-          alignment: 0.12,
-        );
-      }
-    });
+    Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 350),
+    );
   }
+
+  void _goToIndex() => _scrollController.animateTo(
+    0,
+    duration: const Duration(milliseconds: 350),
+    curve: Curves.ease,
+  );
 
   /// The "continuous vibration" attack buzzes this phone until countered.
   void _syncHackVibration(bool active) {
@@ -154,7 +144,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     Color color,
     List<Widget> children, {
     Key? key,
-    bool highlighted = false,
   }) {
     return Container(
       key: key,
@@ -163,13 +152,7 @@ class _ManualPageState extends ConsumerState<ManualPage> {
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: highlighted ? color : AppColors.metalGrey,
-          width: highlighted ? 2 : 1,
-        ),
-        boxShadow: highlighted
-            ? [BoxShadow(color: color.withValues(alpha: 0.22), blurRadius: 18)]
-            : null,
+        border: Border.all(color: AppColors.metalGrey),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,7 +254,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
 
   Widget _buildBombStatus() {
     final game = ref.watch(gameControllerProvider);
-    final controller = ref.read(gameControllerProvider.notifier);
     return _buildSection('BOMBA EM DIRETO', AppColors.danger, [
       if (game.linkWarning != null)
         Text(game.linkWarning!, style: const TextStyle(color: AppColors.amber)),
@@ -289,41 +271,40 @@ class _ManualPageState extends ConsumerState<ManualPage> {
         const Text('BOMBA EXPLODIU', style: TextStyle(color: AppColors.danger)),
       _buildRow('TEMPO', formatTime(game.timeLeft)),
       _buildRow('STRIKES', '${game.strikes}/3'),
-      for (var index = 0; index < game.loadout.modules.length; index++)
-        _buildModuleStatusRow(
-          game.loadout.modules[index],
-          () => controller.dispatch(ManualFocusRequested(index)),
-        ),
+      for (final module in game.loadout.modules) _buildModuleStatusRow(module),
     ]);
   }
 
-  Widget _buildModuleStatusRow(BombModuleState module, VoidCallback onFocus) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              module.type.label,
-              style: TextStyle(color: AppColors.textPrimary),
+  /// Doubles as the index: it leads to the module's section.
+  Widget _buildModuleStatusRow(BombModuleState module) {
+    return InkWell(
+      onTap: () => _goToSection(module.type),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                module.type.label,
+                style: TextStyle(color: AppColors.textPrimary),
+              ),
             ),
-          ),
-          Text(
-            module.solved
-                ? 'RESOLVIDO'
-                : module.failureCount == 0
-                ? 'PENDENTE'
-                : 'FALHAS: ${module.failureCount}',
-            style: TextStyle(color: AppColors.amber),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: 'Focar este módulo no defuser',
-            onPressed: module.solved ? null : onFocus,
-            icon: const Icon(Icons.visibility, size: 18),
-            color: AppColors.neonBlue,
-          ),
-        ],
+            Text(
+              module.solved
+                  ? 'RESOLVIDO'
+                  : module.failureCount == 0
+                  ? 'PENDENTE'
+                  : 'FALHAS: ${module.failureCount}',
+              style: TextStyle(color: AppColors.amber),
+            ),
+            const SizedBox(width: 8),
+            const Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: AppColors.neonBlue,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -364,8 +345,7 @@ class _ManualPageState extends ConsumerState<ManualPage> {
   Widget build(BuildContext context) {
     final game = ref.watch(gameControllerProvider);
     final visibleHack = game.hack;
-    ref.listen<GameState>(gameControllerProvider, (previous, next) {
-      _scrollToDefuserModule(previous, next);
+    ref.listen<GameState>(gameControllerProvider, (_, next) {
       _syncHackVibration(next.hack == HackType.vibration);
       final notice = next.connectionNotice;
       if (notice == null || notice == _shownConnectionNotice || !mounted) {
@@ -409,8 +389,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
         });
       });
     });
-    final activeType = _activeType(game);
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -423,6 +401,11 @@ class _ManualPageState extends ConsumerState<ManualPage> {
           foregroundColor: AppColors.neonBlue,
           title: Text('MANUAL · ${game.partnerName}'),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.list),
+              tooltip: 'Voltar ao índice',
+              onPressed: _goToIndex,
+            ),
             IconButton(
               icon: const Icon(Icons.terminal),
               tooltip: 'Abrir terminal',
@@ -464,7 +447,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                                   _buildText('${i + 1}. ${angleRules[i]}'),
                               ],
                               key: _sectionKeys[ModuleType.gyro],
-                              highlighted: activeType == ModuleType.gyro,
                             ),
                             _buildSection(
                               ModuleType.compass.label,
@@ -478,7 +460,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                                   _buildText('${i + 1}. ${compassRules[i]}'),
                               ],
                               key: _sectionKeys[ModuleType.compass],
-                              highlighted: activeType == ModuleType.compass,
                             ),
                             _buildSection(
                               ModuleType.morse.label,
@@ -505,7 +486,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                                 ),
                               ],
                               key: _sectionKeys[ModuleType.morse],
-                              highlighted: activeType == ModuleType.morse,
                             ),
                             _buildSection(
                               ModuleType.symbols.label,
@@ -515,7 +495,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                                   _buildText('${i + 1}. ${symbolRules[i]}'),
                               ],
                               key: _sectionKeys[ModuleType.symbols],
-                              highlighted: activeType == ModuleType.symbols,
                             ),
                             _buildSection(
                               ModuleType.arPanels.label,
@@ -529,7 +508,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                                   _buildText('${i + 1}. ${arPanelRules[i]}'),
                               ],
                               key: _sectionKeys[ModuleType.arPanels],
-                              highlighted: activeType == ModuleType.arPanels,
                             ),
                             _buildSection(
                               ModuleType.arDetector.label,
@@ -543,7 +521,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                                   _buildText('${i + 1}. ${arDetectorRules[i]}'),
                               ],
                               key: _sectionKeys[ModuleType.arDetector],
-                              highlighted: activeType == ModuleType.arDetector,
                             ),
                             _buildSection(
                               ModuleType.switches.label,
@@ -561,7 +538,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                                   ),
                               ],
                               key: _sectionKeys[ModuleType.switches],
-                              highlighted: activeType == ModuleType.switches,
                             ),
                             _buildSection(
                               ModuleType.drawing.label,
@@ -603,7 +579,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                                 for (final glyph in glyphs) _buildGlyph(glyph),
                               ],
                               key: _sectionKeys[ModuleType.drawing],
-                              highlighted: activeType == ModuleType.drawing,
                             ),
                             _buildSection('HACKERS', AppColors.textPrimary, [
                               for (final type in HackType.values)

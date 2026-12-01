@@ -52,18 +52,12 @@ class _Operator implements GameTransport {
     'seed': loadout.seed,
     'modules': loadout.toJson(),
   });
-
-  void open(int? index) => _send('command', {
-    'command': 'module_focus',
-    'moduleIndex': index,
-    'source': 'defuser',
-  });
 }
 
 void main() {
   GoogleFonts.config.allowRuntimeFetching = false;
 
-  testWidgets('the manual follows the operator without fighting the reader', (
+  testWidgets('only the reader moves the manual, with the index', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -91,34 +85,29 @@ void main() {
     operator.tick();
     await settle();
 
-    // A section far below the screen is reached.
-    operator.open(1);
-    await settle();
-    final focused = offset();
-    expect(focused, greaterThan(600));
+    expect(offset(), 0);
 
-    // Reading further down survives the once-per-second snapshots.
+    // The index reaches a section far below the screen.
+    await tester.tap(find.byIcon(Icons.chevron_right).last);
+    await settle();
+    final section = offset();
+    expect(section, greaterThan(600));
+
+    // Reading on survives the once-per-second snapshots.
     await tester.drag(
       find.byType(SingleChildScrollView),
       const Offset(0, -300),
     );
     await settle();
     final reading = offset();
-    expect(reading, greaterThan(focused));
-    operator.tick();
-    await settle();
+    expect(reading, greaterThan(section));
     operator.tick();
     await settle();
     expect(offset(), reading);
 
-    // Opening another module, or this one again, still moves the manual.
-    operator.open(0);
+    await tester.tap(find.byTooltip('Voltar ao índice'));
     await settle();
-    expect(offset(), lessThan(focused));
-    operator.open(null);
-    operator.open(1);
-    await settle();
-    expect(offset(), closeTo(focused, 1));
+    expect(offset(), 0);
 
     await tester.pumpWidget(const SizedBox());
   });

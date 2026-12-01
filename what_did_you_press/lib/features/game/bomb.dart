@@ -165,13 +165,11 @@ class _BombPageState extends ConsumerState<BombPage> {
         .loadout
         .modules[moduleIndex];
     final controller = ref.read(gameControllerProvider.notifier);
-    controller.dispatch(ModuleOpened(moduleIndex));
     final solved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (context) => _pageFor(module.type, module.variant),
       ),
     );
-    controller.dispatch(const ModuleClosed());
     if (!mounted || solved == null) return;
     controller.dispatch(
       solved ? SolveModuleRequested(moduleIndex) : StrikeRequested(moduleIndex),
@@ -310,13 +308,6 @@ class _BombPageState extends ConsumerState<BombPage> {
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 18),
               ),
               const SizedBox(height: 16),
-              if (game.manualFocus != null) ...[
-                Text(
-                  'O MANUAL ESTÁ A CONSULTAR: ${game.loadout.modules[game.manualFocus!].type.label}',
-                  style: const TextStyle(color: AppColors.neonBlue),
-                ),
-                const SizedBox(height: 12),
-              ],
               const HackWarning(),
               if (game.linkWarning != null) ...[
                 Container(
