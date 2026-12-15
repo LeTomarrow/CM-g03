@@ -42,13 +42,12 @@ class _TerminalPageState extends State<TerminalPage> {
         'ALERTA: corte de energia.',
         '',
         'SENHA    ${caesarShift(_password, -_shift)}',
-        'CIFRA    César',
-        'DESVIO   +$_shift',
+        'REGRA    cada letra anda $_shift',
+        '         para a frente no alfabeto',
+        '         (depois do Z vem o A)',
         '',
-        'Avança cada letra $_shift posições',
-        'no alfabeto. Depois do Z vem o A.',
-        'Ex.: A → ${caesarShift('A', _shift)}   '
-            'Z → ${caesarShift('Z', _shift)}',
+        'Ex.: A passa a ${caesarShift('A', _shift)}, '
+            'Z passa a ${caesarShift('Z', _shift)}',
         '',
         'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
         '',
