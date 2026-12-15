@@ -7,6 +7,7 @@ import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/drawing.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 import 'package:what_did_you_press/core/manual_data.dart';
+import 'package:what_did_you_press/core/segment_display.dart';
 import 'package:what_did_you_press/core/widgets.dart';
 import 'package:what_did_you_press/features/manual/terminal.dart';
 import 'package:what_did_you_press/features/game/game_controller.dart';
@@ -254,6 +255,8 @@ class _ManualPageState extends ConsumerState<ManualPage> {
 
   Widget _buildBombStatus() {
     final game = ref.watch(gameControllerProvider);
+    final modules = game.loadout.modules;
+    final solved = modules.where((module) => module.solved).length;
     return _buildSection('BOMBA EM DIRETO', AppColors.danger, [
       if (game.linkWarning != null)
         Text(game.linkWarning!, style: const TextStyle(color: AppColors.amber)),
@@ -269,41 +272,177 @@ class _ManualPageState extends ConsumerState<ManualPage> {
         ),
       if (game.status == BombEngineStatus.exploded)
         const Text('BOMBA EXPLODIU', style: TextStyle(color: AppColors.danger)),
-      _buildRow('TEMPO', formatTime(game.timeLeft)),
-      _buildRow('STRIKES', '${game.strikes}/3'),
-      for (final module in game.loadout.modules) _buildModuleStatusRow(module),
+      const SizedBox(height: 4),
+      Row(
+        children: [
+          Expanded(
+            child: _buildStatTile(
+              'TEMPO',
+              SegmentDisplay(
+                text: formatTime(game.timeLeft),
+                color: game.timeLeft.inSeconds < 60
+                    ? AppColors.led
+                    : AppColors.amber,
+                height: 28,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _buildStatTile(
+              'STRIKES',
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    Icon(
+                      i < game.strikes ? Icons.close : Icons.circle_outlined,
+                      size: 28,
+                      color: i < game.strikes
+                          ? AppColors.danger
+                          : AppColors.metalGrey,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 20),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'ÍNDICE DE MÓDULOS',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+                letterSpacing: 1.4,
+              ),
+            ),
+          ),
+          Text(
+            '$solved/${modules.length} RESOLVIDOS',
+            style: TextStyle(
+              color: solved == modules.length && modules.isNotEmpty
+                  ? AppColors.success
+                  : AppColors.textSecondary,
+              fontSize: 12,
+              letterSpacing: 1.2,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      for (final module in modules) _buildIndexEntry(module),
     ]);
   }
 
-  /// Doubles as the index: it leads to the module's section.
-  Widget _buildModuleStatusRow(BombModuleState module) {
-    return InkWell(
-      onTap: () => _goToSection(module.type),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                module.type.label,
-                style: TextStyle(color: AppColors.textPrimary),
+  Widget _buildStatTile(String label, Widget value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.metalGrey),
+      ),
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 10,
+              letterSpacing: 1.2,
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(height: 28, child: Center(child: value)),
+        ],
+      ),
+    );
+  }
+
+  /// One entry of the index: tapping it scrolls to the module's section.
+  Widget _buildIndexEntry(BombModuleState module) {
+    final type = module.type;
+    final (status, statusColor, statusIcon) = module.solved
+        ? ('RESOLVIDO', AppColors.success, Icons.check_circle)
+        : module.failureCount == 0
+        ? ('PENDENTE', AppColors.textSecondary, Icons.radio_button_unchecked)
+        : (
+            module.failureCount == 1
+                ? '1 FALHA'
+                : '${module.failureCount} FALHAS',
+            AppColors.danger,
+            Icons.error_outline,
+          );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _goToSection(type),
+          child: Opacity(
+            opacity: module.solved ? 0.55 : 1,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: type.color, width: 4)),
+              ),
+              child: Row(
+                children: [
+                  Icon(type.icon, color: type.color, size: 24),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      type.label,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 16,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: statusColor.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(statusIcon, size: 14, color: statusColor),
+                        const SizedBox(width: 4),
+                        Text(
+                          status,
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: 11,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.chevron_right,
+                    size: 20,
+                    color: AppColors.neonBlue,
+                  ),
+                ],
               ),
             ),
-            Text(
-              module.solved
-                  ? 'RESOLVIDO'
-                  : module.failureCount == 0
-                  ? 'PENDENTE'
-                  : 'FALHAS: ${module.failureCount}',
-              style: TextStyle(color: AppColors.amber),
-            ),
-            const SizedBox(width: 8),
-            const Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: AppColors.neonBlue,
-            ),
-          ],
+          ),
         ),
       ),
     );
