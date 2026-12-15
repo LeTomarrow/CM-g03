@@ -587,9 +587,10 @@ class _ManualPageState extends ConsumerState<ManualPage> {
                               _buildText(
                                 'Durante um ataque abre o terminal (ícone no topo) e '
                                 'escreve "analisar": diz-te o ataque e o comando que '
-                                'o trava. No apagão mostra a senha cifrada: recua '
-                                'cada letra o número de posições do desvio (ex.: '
-                                'desvio +2, D → B).',
+                                'o trava. No apagão mostra a senha cifrada (cifra '
+                                'de César) e o desvio: avança cada letra esse '
+                                'número de posições no alfabeto (ex.: desvio +2, '
+                                'B → D, Z → B).',
                               ),
                             ]),
                           ],
