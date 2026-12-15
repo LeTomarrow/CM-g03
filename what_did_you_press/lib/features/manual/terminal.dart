@@ -40,10 +40,20 @@ class _TerminalPageState extends State<TerminalPage> {
       null => ['Sistema limpo.'],
       HackType.lights => [
         'ALERTA: corte de energia.',
-        'Senha intercetada: ${caesarShift(_password, -_shift)}',
-        'Cifra de César, desvio -$_shift: avança cada letra $_shift '
-            'posições no alfabeto (ex.: desvio -3, AFZB → DICE).',
-        'Repor: $restoreCommand <senha>',
+        '',
+        'SENHA    ${caesarShift(_password, -_shift)}',
+        'CIFRA    César',
+        'DESVIO   +$_shift',
+        '',
+        'Avança cada letra $_shift posições',
+        'no alfabeto. Depois do Z vem o A.',
+        'Ex.: A → ${caesarShift('A', _shift)}   '
+            'Z → ${caesarShift('Z', _shift)}',
+        '',
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+        '',
+        'Decifra e escreve:',
+        '$restoreCommand <senha>',
       ],
       final hack => [
         'ALERTA: ${hack.symptom.toLowerCase()}.',
@@ -111,6 +121,12 @@ class _TerminalPageState extends State<TerminalPage> {
     }
   }
 
+  /// Monospace so the labelled lines of the analysis line up in columns.
+  static const _mono = TextStyle(
+    fontFamily: 'monospace',
+    fontFamilyFallback: ['Courier New', 'Courier'],
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -131,7 +147,10 @@ class _TerminalPageState extends State<TerminalPage> {
                   itemCount: _lines.length,
                   itemBuilder: (context, index) => Text(
                     _lines[index],
-                    style: TextStyle(color: AppColors.success, height: 1.6),
+                    style: _mono.copyWith(
+                      color: AppColors.success,
+                      height: 1.6,
+                    ),
                   ),
                 ),
               ),
@@ -139,7 +158,7 @@ class _TerminalPageState extends State<TerminalPage> {
                 controller: _inputController,
                 autofocus: true,
                 enabled: !_countered,
-                style: TextStyle(color: AppColors.success),
+                style: _mono.copyWith(color: AppColors.success),
                 onSubmitted: _runCommand,
                 decoration: InputDecoration(
                   prefixText: '> ',
