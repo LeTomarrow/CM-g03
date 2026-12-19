@@ -97,13 +97,10 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     Vibration.cancel().catchError((Object _) {});
   }
 
-  Future<void> _openTerminal() async {
-    final active = ref.read(gameControllerProvider).hack;
-    final countered = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (context) => TerminalPage(activeHack: active)),
-    );
-    if (!mounted || countered != true) return;
-    ref.read(gameControllerProvider.notifier).dispatch(const HackCountered());
+  void _openTerminal() {
+    Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => const TerminalPage()));
   }
 
   void _rematch(PeerSession session) {

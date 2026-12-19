@@ -1,20 +1,21 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:what_did_you_press/features/game/game_controller.dart';
+import 'package:what_did_you_press/features/game/game_event.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/manual_data.dart';
 
-/// Hacker terminal. Pops `true` once the active hack is countered.
-class TerminalPage extends StatefulWidget {
-  const TerminalPage({super.key, required this.activeHack});
-
-  final HackType? activeHack;
+class TerminalPage extends ConsumerStatefulWidget {
+  const TerminalPage({super.key});
 
   @override
-  State<TerminalPage> createState() => _TerminalPageState();
+  ConsumerState<TerminalPage> createState() => _TerminalPageState();
 }
 
-class _TerminalPageState extends State<TerminalPage> {
+class _TerminalPageState extends ConsumerState<TerminalPage> {
+  HackType? get _active => ref.read(gameControllerProvider).hack;
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final Random _random = Random();
@@ -30,13 +31,19 @@ class _TerminalPageState extends State<TerminalPage> {
   @override
   void initState() {
     super.initState();
-    // Under attack the manual is blurred or dark, so the terminal itself
-    // explains how to counter it.
-    if (widget.activeHack != null) _lines.addAll(_analysis());
+    ref.listenManual(gameControllerProvider.select((game) => game.hack), (
+      _,
+      next,
+    ) {
+      if (_countered) return;
+      setState(() => _lines.addAll(_analysis()));
+      _scrollToEnd();
+    });
+    if (_active != null) _lines.addAll(_analysis());
   }
 
   List<String> _analysis() {
-    return switch (widget.activeHack) {
+    return switch (_active) {
       null => ['Sistema limpo.'],
       HackType.lights => [
         'ALERTA: corte de energia.',
@@ -79,7 +86,7 @@ class _TerminalPageState extends State<TerminalPage> {
 
     // Checked before the generic match so "<senha>" typed literally fails.
     if (command.startsWith(restoreCommand)) {
-      if (widget.activeHack != HackType.lights) {
+      if (_active != HackType.lights) {
         return ['Contra-ataque falhou.'];
       }
       final attempt = command.substring(restoreCommand.length).trim();
@@ -92,7 +99,7 @@ class _TerminalPageState extends State<TerminalPage> {
         .where((hack) => hack.command == command)
         .firstOrNull;
     if (hack == null) return ['Comando desconhecido: $command'];
-    if (hack != widget.activeHack) return ['Contra-ataque falhou.'];
+    if (hack != _active) return ['Contra-ataque falhou.'];
 
     _countered = true;
     return ['Contra-ataque bem sucedido. Sistema restaurado.'];
@@ -103,21 +110,27 @@ class _TerminalPageState extends State<TerminalPage> {
     _inputController.clear();
     if (command.isEmpty) return;
     if (command == 'sair') {
-      Navigator.of(context).pop(_countered);
+      Navigator.of(context).pop();
       return;
     }
 
     setState(() => _lines.addAll(['> $command', ..._execute(command)]));
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-    });
-
+    _scrollToEnd();
     if (_countered) {
+      ref.read(gameControllerProvider.notifier).dispatch(const HackCountered());
       Future.delayed(const Duration(seconds: 1), () {
-        if (mounted) Navigator.of(context).pop(true);
+        if (mounted) Navigator.of(context).pop();
       });
     }
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
   }
 
   /// Monospace so the labelled lines of the analysis line up in columns.
