@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 import 'package:what_did_you_press/services/anonymous_sign_in.dart';
 import 'package:what_did_you_press/services/game_protocol.dart';
@@ -161,6 +162,7 @@ class RoomService implements GameTransport {
         },
         onDisconnected: _onLinkDown,
         onReconnected: _onLinkUp,
+        onRemoteAudioTrack: _onRemoteAudioTrack,
       );
       final visible = Completer<void>();
       visible.future.ignore(); // Only the host waits for it.
@@ -189,6 +191,7 @@ class RoomService implements GameTransport {
           ),
         );
         await link.openChannel();
+        await link.enableMicrophone();
         await mailbox.writeOffer(await link.createOffer());
       }
       _armConnectionTimeout();
@@ -221,6 +224,7 @@ class RoomService implements GameTransport {
       await link.setRemoteDescription(description);
       _remoteDescriptionSet = true;
       if (!_isHost) {
+        await link.enableMicrophone();
         final answer = await link.createAnswer();
         if (!_signalingClosed) await _mailbox!.writeAnswer(answer);
       }
@@ -532,6 +536,10 @@ class RoomService implements GameTransport {
         .catchError((Object _) {});
   }
 
+  void _onRemoteAudioTrack(MediaStreamTrack track) {
+    // ToDo
+  }
+
   Future<void> _readReconnect(Map<String, dynamic>? data) async {
     if (_disposed || data == null) return;
     final link = _link!;
@@ -656,6 +664,12 @@ class RoomService implements GameTransport {
     _validateRoomId(roomId);
     if (_disposed || _mailbox?.code != roomId) {
       throw roomError('Não existe uma sala ativa.');
+    }
+  }
+
+  void setMuted(bool muted) {
+    if (_link != null) {
+      _link!.setMicrophoneMuted(muted);
     }
   }
 

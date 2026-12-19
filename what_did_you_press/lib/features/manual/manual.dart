@@ -61,6 +61,8 @@ class _ManualPageState extends ConsumerState<ManualPage> {
             .start(
               moduleCount: BombLoadout.defaultModuleCount,
               transport: widget.transport,
+              onMicrophoneMuted: (muted) =>
+                  widget.session?.service.setMuted(muted),
               authority: false,
             ),
       );
@@ -540,6 +542,20 @@ class _ManualPageState extends ConsumerState<ManualPage> {
           foregroundColor: AppColors.neonBlue,
           title: Text('MANUAL · ${game.partnerName}'),
           actions: [
+            IconButton(
+              icon: Icon(
+                game.microphoneMuted ? Icons.mic_off : Icons.mic,
+                color: game.microphoneMuted
+                    ? AppColors.danger
+                    : AppColors.success,
+              ),
+              tooltip: game.microphoneMuted
+                  ? 'Ativar microfone'
+                  : 'Silenciar microfone',
+              onPressed: () => ref
+                  .read(gameControllerProvider.notifier)
+                  .toggleMicrophoneMute(),
+            ),
             IconButton(
               icon: const Icon(Icons.list),
               tooltip: 'Voltar ao índice',

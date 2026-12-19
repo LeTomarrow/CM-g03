@@ -17,6 +17,7 @@ class GameState {
     this.partnerSilent = false,
     this.partnerAway = false,
     this.reconnecting = false,
+    this.microphoneMuted = false,
   });
 
   factory GameState.initial() => GameState(
@@ -35,6 +36,7 @@ class GameState {
   final String partnerName;
   final String? activeHack;
   final bool started;
+  final bool microphoneMuted;
 
   /// No message from the partner for a few seconds.
   final bool partnerSilent;
@@ -82,6 +84,7 @@ class GameState {
     bool? partnerSilent,
     bool? partnerAway,
     bool? reconnecting,
+    bool? microphoneMuted,
   }) => GameState(
     timeLeft: timeLeft ?? this.timeLeft,
     strikes: strikes ?? this.strikes,
@@ -95,5 +98,6 @@ class GameState {
     partnerSilent: partnerSilent ?? this.partnerSilent,
     partnerAway: partnerAway ?? this.partnerAway,
     reconnecting: reconnecting ?? this.reconnecting,
+    microphoneMuted: microphoneMuted ?? this.microphoneMuted,
   );
 }

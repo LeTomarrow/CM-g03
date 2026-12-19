@@ -65,6 +65,8 @@ class _BombPageState extends ConsumerState<BombPage> {
             .start(
               moduleCount: BombLoadout.defaultModuleCount,
               transport: widget.transport,
+              onMicrophoneMuted: (muted) =>
+                  widget.session?.service.setMuted(muted),
             ),
       );
       final name = ref.read(profileProvider).asData?.value.name;
@@ -249,10 +251,20 @@ class _BombPageState extends ConsumerState<BombPage> {
           backgroundColor: Colors.transparent,
           foregroundColor: AppColors.danger,
           title: Text('BOMBA · ${game.playerName}'),
-          actions: const [
-            Padding(
-              padding: EdgeInsets.only(right: 16),
-              child: Icon(Icons.mic, color: AppColors.success),
+          actions: [
+            IconButton(
+              tooltip: game.microphoneMuted
+                  ? 'Ativar microfone'
+                  : 'Silenciar microfone',
+              onPressed: () => ref
+                  .read(gameControllerProvider.notifier)
+                  .toggleMicrophoneMute(),
+              icon: Icon(
+                game.microphoneMuted ? Icons.mic_off : Icons.mic,
+                color: game.microphoneMuted
+                    ? AppColors.danger
+                    : AppColors.success,
+              ),
             ),
           ],
         ),
