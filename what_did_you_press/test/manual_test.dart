@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:what_did_you_press/features/manual/book_opening.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -76,38 +77,80 @@ void main() {
       }
     }
 
-    double offset() => tester
-        .state<ScrollableState>(find.byType(Scrollable).first)
-        .position
-        .pixels;
-
     await settle();
     operator.tick();
     await settle();
-
-    expect(offset(), 0);
-
-    // The index reaches a section far below the screen.
-    await tester.tap(find.byIcon(Icons.chevron_right).last);
+    expect(find.byType(GridView), findsOneWidget);
+    await tester.tap(find.text('DESENHO'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 430));
+    expect(find.text('DESENHO'), findsOneWidget);
+    expect(find.byType(TurnedPages), findsNothing);
+    operator.tick();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('—  3  —'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 700));
     await settle();
-    final section = offset();
-    expect(section, greaterThan(600));
+    expect(find.text('DESENHO DO OPERADOR (EM DIRETO)'), findsOneWidget);
+    final scroll = find.byType(SingleChildScrollView).first;
+    await tester.drag(scroll, const Offset(0, -200));
+    await settle();
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: scroll, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    final reading = position.pixels;
+    expect(reading, greaterThan(0));
+    operator.tick();
+    await settle();
+    expect(position.pixels, reading);
+    expect(find.byType(TurnedPages), findsOneWidget);
+    final reader = find.byKey(const ValueKey('manual-reader'));
+    await tester.drag(reader, const Offset(-35, 0));
+    await tester.pumpAndSettle();
+    expect(position.pixels, reading);
 
-    // Reading on survives the once-per-second snapshots.
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(0, -300),
+    await tester.fling(reader, const Offset(-160, 0), 2500);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('DESENHO'), findsOneWidget);
+    expect(find.text('HACKERS'), findsOneWidget);
+    expect(find.byType(TurnedPages), findsNothing);
+    await tester.flingFrom(
+      tester.getCenter(reader),
+      const Offset(-160, 0),
+      2500,
     );
-    await settle();
-    final reading = offset();
-    expect(reading, greaterThan(section));
-    operator.tick();
-    await settle();
-    expect(offset(), reading);
-
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('—  4  —'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('HACKERS'), findsOneWidget);
+    expect(find.text('3 / 9'), findsOneWidget);
+    expect(find.byType(TurnedPages), findsOneWidget);
+    await tester.timedDrag(
+      reader,
+      const Offset(-150, 0),
+      const Duration(milliseconds: 800),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('BÚSSOLA'), findsOneWidget);
+    await tester.fling(reader, const Offset(160, 0), 1800);
+    await tester.pumpAndSettle();
+    expect(find.text('3 / 9'), findsOneWidget);
     await tester.tap(find.byTooltip('Voltar ao índice'));
-    await settle();
-    expect(offset(), 0);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('—  4  —'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byType(BookOpening), findsNothing);
+    await tester.tap(find.text("DESENHO"));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(BookOpening), findsNothing);
+    expect(find.byType(GridView), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });
