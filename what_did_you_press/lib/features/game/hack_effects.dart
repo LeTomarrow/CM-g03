@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:what_did_you_press/features/game/sound_meter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/manual_data.dart';
@@ -15,7 +16,9 @@ class HackFlash extends ConsumerWidget {
     final flashing = ref.watch(
       gameControllerProvider.select((game) => game.hack == HackType.flash),
     );
-    return HackShield(active: flashing, child: child);
+    return SoundMeterOverlay(
+      child: HackShield(active: flashing, child: child),
+    );
   }
 }
 
@@ -119,14 +122,18 @@ class HackWarning extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hack = ref.watch(gameControllerProvider.select((game) => game.hack));
-    if (hack == null) return const SizedBox.shrink();
+    if (hack == null || hack == HackType.silence) {
+      return const SizedBox.shrink();
+    }
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       color: AppColors.danger.withValues(alpha: 0.2),
       child: Text(
-        'ATAQUE HACKER — ${hack.symptom}. Avisa o manual: só ele o pode '
-        'travar no terminal.',
+        hack == HackType.communications
+            ? 'Comunicações bloqueadas. O manual tem de repor a voz no terminal.'
+            : 'ATAQUE HACKER — ${hack.symptom}. Avisa o manual: só ele o pode '
+                  'travar no terminal.',
         style: const TextStyle(color: AppColors.danger),
       ),
     );

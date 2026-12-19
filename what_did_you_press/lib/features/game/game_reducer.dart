@@ -44,7 +44,7 @@ Map<String, dynamic> encodeSnapshot(GameState state, BombEngineState next) => {
   'strikes': next.strikes,
   'solvedModules': next.solvedModules.toList(),
   'status': next.status.name,
-  'activeHack': state.activeHack,
+  'activeHack': state.manualHack?.name,
   'seed': state.loadout.seed,
   'modules': state.loadout.toJson(),
 };

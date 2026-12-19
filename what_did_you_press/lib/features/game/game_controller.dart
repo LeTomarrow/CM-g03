@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:what_did_you_press/core/manual_data.dart';
+import 'package:what_did_you_press/features/game/silence_challenge.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/core/drawing.dart';
@@ -40,10 +42,26 @@ class GameController extends Notifier<GameState> {
   int _silentTicks = 0;
   HackScheduler? _hacks;
   void Function(bool muted)? _onMicrophoneMuted;
+  Future<double?> Function()? _readLevel;
+  StreamSubscription<SoundReading>? _monitor;
+  bool _partnerMuted = false;
 
   @override
   GameState build() {
+    bool restoreVoice = false;
+    listenSelf((previous, next) {
+      if (previous?.voiceMuted != next.voiceMuted) {
+        _onMicrophoneMuted?.call(next.voiceMuted);
+      }
+      restoreVoice = next.jammed && !next.microphoneMuted;
+      if (next.hack != HackType.silence) {
+        _monitor?.cancel();
+        _monitor = null;
+      }
+    });
     ref.onDispose(() {
+      if (restoreVoice) _onMicrophoneMuted?.call(false);
+      _monitor?.cancel();
       _engineSubscription?.cancel();
       _remoteSubscription?.cancel();
       _linkSubscription?.cancel();
@@ -60,11 +78,15 @@ class GameController extends Notifier<GameState> {
     required int moduleCount,
     GameTransport? transport,
     void Function(bool muted)? onMicrophoneMuted,
+    Future<double?> Function()? readRemoteAudioLevel,
+    bool initiallyMuted = false,
     bool authority = true,
   }) async {
     if (state.started) return;
     _transport = transport;
     _onMicrophoneMuted = onMicrophoneMuted;
+    _readLevel = readRemoteAudioLevel;
+    if (initiallyMuted) state = state.copyWith(microphoneMuted: true);
     _remoteSubscription = transport?.gameMessages.listen(
       (message) => dispatch(RemoteMessageReceived(message)),
     );
@@ -106,8 +128,8 @@ class GameController extends Notifier<GameState> {
   }
 
   void toggleMicrophoneMute() {
+    if (state.jammed) return;
     final muted = !state.microphoneMuted;
-    _onMicrophoneMuted?.call(muted);
     state = state.copyWith(microphoneMuted: muted);
   }
 
@@ -129,7 +151,7 @@ class GameController extends Notifier<GameState> {
         _send('command', {'command': 'presence', 'away': !foreground});
       case HackCountered():
         final hack = state.activeHack;
-        if (hack == null) return;
+        if (hack == null || state.hack == HackType.silence) return;
         state = state.copyWith(clearHack: true);
         // The operator owns the attack; this asks it to end there too.
         _send('hack', {'countered': hack});
@@ -151,6 +173,10 @@ class GameController extends Notifier<GameState> {
               'status': defused ? 'defused' : 'exploded',
           },
         );
+      case SoundSampled(:final reading):
+        if (_engine == null || state.hack != HackType.silence) return;
+        state = state.copyWith(sound: reading);
+        if (reading.exceeded) _engine!.explode();
       case EngineStateReceived(state: final next):
         _onEngineState(next);
       case HeartbeatTick():
@@ -175,7 +201,7 @@ class GameController extends Notifier<GameState> {
       return;
     }
     if (state.reconnecting) return;
-    _send('ping', const {});
+    _send('ping', {'muted': state.microphoneMuted});
     _silentTicks++;
     if (_silentTicks >= silenceLimitTicks) {
       _heartbeat?.cancel();
@@ -204,10 +230,26 @@ class GameController extends Notifier<GameState> {
         state.activeHack != null) {
       return;
     }
-    final hack = hacks.tick();
+    var hack = hacks.tick();
     if (hack == null) return;
+    if (hack == HackType.silence && (_readLevel == null || _partnerMuted)) {
+      hack = HackType.flash;
+    }
     state = state.copyWith(activeHack: hack.name);
-    _send('hack', {'hack': hack.name});
+    if (hack != HackType.silence) _send('hack', {'hack': hack.name});
+    if (hack == HackType.silence) {
+      _monitor = SilenceChallenge.monitor(_readLevel!).listen(
+        (reading) => dispatch(SoundSampled(reading)),
+        onDone: _finishSilence,
+        onError: (Object _) => _finishSilence(),
+        cancelOnError: true,
+      );
+    }
+  }
+
+  void _finishSilence() {
+    if (!ref.mounted || state.hack != HackType.silence) return;
+    state = state.copyWith(clearHack: true);
   }
 
   void _onEngineState(BombEngineState next) {
@@ -228,7 +270,16 @@ class GameController extends Notifier<GameState> {
   void _onRemote(GameMessage message) {
     switch (message.type) {
       case 'ping':
+        _partnerMuted = message.payload['muted'] == true;
+        if (_engine != null && _partnerMuted) _finishSilence();
         return;
+      case 'hack':
+        if (_engine != null &&
+            (state.hack == HackType.silence ||
+                message.payload['countered'] == null)) {
+          return;
+        }
+        state = reducePeerCommand(state, message.type, message.payload);
       case 'drawing':
         final strokes = applyDrawingPayload(liveDrawing.value, message.payload);
         if (strokes != null) liveDrawing.value = strokes;

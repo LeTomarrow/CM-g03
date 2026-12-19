@@ -1,4 +1,5 @@
 import 'package:what_did_you_press/core/drawing.dart';
+import 'package:what_did_you_press/features/game/silence_challenge.dart';
 import 'package:what_did_you_press/features/game/bomb_engine.dart';
 import 'package:what_did_you_press/services/game_protocol.dart';
 
@@ -61,6 +62,11 @@ final class AppLifecycleChanged extends GameEvent {
 }
 
 // ── System events (not sent by views) ───────────────────────────────────────
+
+final class SoundSampled extends GameEvent {
+  const SoundSampled(this.reading);
+  final SoundReading reading;
+}
 
 final class EngineStateReceived extends GameEvent {
   const EngineStateReceived(this.state);

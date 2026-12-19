@@ -15,7 +15,7 @@ class TerminalPage extends ConsumerStatefulWidget {
 }
 
 class _TerminalPageState extends ConsumerState<TerminalPage> {
-  HackType? get _active => ref.read(gameControllerProvider).hack;
+  HackType? get _active => ref.read(gameControllerProvider).manualHack;
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final Random _random = Random();
@@ -31,7 +31,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   @override
   void initState() {
     super.initState();
-    ref.listenManual(gameControllerProvider.select((game) => game.hack), (
+    ref.listenManual(gameControllerProvider.select((game) => game.manualHack), (
       _,
       next,
     ) {
@@ -96,7 +96,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     }
 
     final hack = HackType.values
-        .where((hack) => hack.command == command)
+        .where((hack) => hack != HackType.silence && hack.command == command)
         .firstOrNull;
     if (hack == null) return ['Comando desconhecido: $command'];
     if (hack != _active) return ['Contra-ataque falhou.'];

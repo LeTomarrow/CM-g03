@@ -53,6 +53,7 @@ class _ManualPageState extends ConsumerState<ManualPage> {
             .start(
               moduleCount: BombLoadout.defaultModuleCount,
               transport: widget.transport,
+              initiallyMuted: widget.session?.service.muted ?? false,
               onMicrophoneMuted: (muted) =>
                   widget.session?.service.setMuted(muted),
               authority: false,
@@ -209,7 +210,7 @@ class _ManualPageState extends ConsumerState<ManualPage> {
   @override
   Widget build(BuildContext context) {
     final game = ref.watch(gameControllerProvider);
-    final visibleHack = game.hack;
+    final visibleHack = game.manualHack;
     ref.listen<GameState>(gameControllerProvider, (_, next) {
       final notice = next.connectionNotice;
       if (notice == null || notice == _shownConnectionNotice || !mounted) {
@@ -269,17 +270,19 @@ class _ManualPageState extends ConsumerState<ManualPage> {
           actions: [
             IconButton(
               icon: Icon(
-                game.microphoneMuted ? Icons.mic_off : Icons.mic,
-                color: game.microphoneMuted
-                    ? AppColors.danger
-                    : AppColors.success,
+                game.voiceMuted ? Icons.mic_off : Icons.mic,
+                color: game.voiceMuted ? AppColors.danger : AppColors.success,
               ),
-              tooltip: game.microphoneMuted
+              tooltip: game.jammed
+                  ? 'Comunicações bloqueadas'
+                  : game.voiceMuted
                   ? 'Ativar microfone'
                   : 'Silenciar microfone',
-              onPressed: () => ref
-                  .read(gameControllerProvider.notifier)
-                  .toggleMicrophoneMute(),
+              onPressed: game.jammed
+                  ? null
+                  : () => ref
+                        .read(gameControllerProvider.notifier)
+                        .toggleMicrophoneMute(),
             ),
             if (_openVolume != null)
               IconButton(

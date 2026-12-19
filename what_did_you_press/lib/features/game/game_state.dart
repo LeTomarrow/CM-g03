@@ -1,4 +1,5 @@
 import 'package:what_did_you_press/core/manual_data.dart';
+import 'package:what_did_you_press/features/game/silence_challenge.dart';
 import 'package:what_did_you_press/features/game/bomb_engine.dart';
 import 'package:what_did_you_press/features/game/bomb_loadout.dart';
 
@@ -13,6 +14,7 @@ class GameState {
     this.playerName = 'Operador',
     this.partnerName = 'Parceiro',
     this.activeHack,
+    this.sound,
     this.started = false,
     this.partnerSilent = false,
     this.partnerAway = false,
@@ -35,6 +37,9 @@ class GameState {
   final String playerName;
   final String partnerName;
   final String? activeHack;
+  final SoundReading? sound;
+  bool get jammed => hack == HackType.communications;
+  bool get voiceMuted => microphoneMuted || jammed;
   final bool started;
   final bool microphoneMuted;
 
@@ -54,6 +59,9 @@ class GameState {
     }
     return HackType.values.asNameMap()[activeHack];
   }
+
+  // Only the operator sees the sensor and must warn their partner.
+  HackType? get manualHack => hack == HackType.silence ? null : hack;
 
   /// Visible warning while the session is still running, if any.
   String? get linkWarning {
@@ -80,6 +88,7 @@ class GameState {
     String? playerName,
     String? partnerName,
     String? activeHack,
+    SoundReading? sound,
     bool clearHack = false,
     bool? partnerSilent,
     bool? partnerAway,
@@ -94,6 +103,10 @@ class GameState {
     connectionNotice: connectionNotice ?? this.connectionNotice,
     playerName: playerName ?? this.playerName,
     partnerName: partnerName ?? this.partnerName,
+    sound:
+        clearHack || (activeHack != null && activeHack != HackType.silence.name)
+        ? null
+        : sound ?? this.sound,
     activeHack: clearHack ? null : activeHack ?? this.activeHack,
     partnerSilent: partnerSilent ?? this.partnerSilent,
     partnerAway: partnerAway ?? this.partnerAway,

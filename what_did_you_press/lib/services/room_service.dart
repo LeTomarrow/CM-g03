@@ -667,7 +667,13 @@ class RoomService implements GameTransport {
     }
   }
 
+  Future<double?> remoteAudioLevel() async => _link?.remoteAudioLevel();
+
+  bool _muted = false;
+  bool get muted => _muted;
+
   void setMuted(bool muted) {
+    _muted = muted;
     if (_link != null) {
       _link!.setMicrophoneMuted(muted);
     }
