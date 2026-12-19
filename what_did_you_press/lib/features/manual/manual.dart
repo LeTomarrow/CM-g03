@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 import 'package:what_did_you_press/features/game/bomb_loadout.dart';
-import 'package:vibration/vibration.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/features/manual/manual_library.dart';
 import 'package:what_did_you_press/core/manual_data.dart';
@@ -12,7 +11,6 @@ import 'package:what_did_you_press/core/segment_display.dart';
 import 'package:what_did_you_press/core/widgets.dart';
 import 'package:what_did_you_press/features/manual/terminal.dart';
 import 'package:what_did_you_press/features/game/game_controller.dart';
-import 'package:what_did_you_press/features/game/hack_effects.dart';
 import 'package:what_did_you_press/features/game/game_event.dart';
 import 'package:what_did_you_press/features/game/game_state.dart';
 import 'package:what_did_you_press/features/game/peer_session.dart';
@@ -33,7 +31,6 @@ class ManualPage extends ConsumerStatefulWidget {
 }
 
 class _ManualPageState extends ConsumerState<ManualPage> {
-  Timer? _hackVibration;
   String? _shownConnectionNotice;
   int? _openVolume;
   late final AppLifecycleListener _lifecycle;
@@ -70,32 +67,12 @@ class _ManualPageState extends ConsumerState<ManualPage> {
 
   @override
   void dispose() {
-    _stopHackVibration();
     _lifecycle.dispose();
 
     super.dispose();
   }
 
   void _goToIndex() => setState(() => _openVolume = null);
-
-  /// The "continuous vibration" attack buzzes this phone until countered.
-  void _syncHackVibration(bool active) {
-    if (!active) return _stopHackVibration();
-    if (_hackVibration != null) return;
-    void buzz() => Vibration.vibrate(duration: 600).catchError((Object _) {});
-    buzz();
-    _hackVibration = Timer.periodic(
-      const Duration(milliseconds: 850),
-      (_) => buzz(),
-    );
-  }
-
-  void _stopHackVibration() {
-    if (_hackVibration == null) return;
-    _hackVibration!.cancel();
-    _hackVibration = null;
-    Vibration.cancel().catchError((Object _) {});
-  }
 
   void _openTerminal() {
     Navigator.of(
@@ -234,7 +211,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     final game = ref.watch(gameControllerProvider);
     final visibleHack = game.hack;
     ref.listen<GameState>(gameControllerProvider, (_, next) {
-      _syncHackVibration(next.hack == HackType.vibration);
       final notice = next.connectionNotice;
       if (notice == null || notice == _shownConnectionNotice || !mounted) {
         return;
@@ -322,19 +298,15 @@ class _ManualPageState extends ConsumerState<ManualPage> {
           child: Column(
             children: [
               if (widget.transport != null) _buildBombStatus(game),
-              // Outside the shake, so it stays readable during the attack.
               if (visibleHack != null && visibleHack != HackType.lights)
                 _buildHackBanner(visibleHack),
               Expanded(
                 child: Stack(
                   children: [
-                    HackShake(
-                      active: visibleHack == HackType.vibration,
-                      child: ManualLibrary(
-                        modules: game.loadout.modules,
-                        volume: _openVolume,
-                        onOpen: (index) => setState(() => _openVolume = index),
-                      ),
+                    ManualLibrary(
+                      modules: game.loadout.modules,
+                      volume: _openVolume,
+                      onOpen: (index) => setState(() => _openVolume = index),
                     ),
                     if (visibleHack == HackType.lights)
                       Positioned.fill(child: _buildBlackout()),

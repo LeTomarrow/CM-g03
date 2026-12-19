@@ -1,6 +1,3 @@
-import 'dart:math';
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
@@ -111,69 +108,6 @@ class _HackShieldState extends State<HackShield>
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Manual side of the "continuous vibration" attack: besides the buzzing,
-/// the page jitters and blurs so the rules are hard to read. Only motion and
-/// blur, no brightness changes.
-class HackShake extends StatefulWidget {
-  const HackShake({super.key, required this.active, required this.child});
-
-  final bool active;
-  final Widget child;
-
-  @override
-  State<HackShake> createState() => _HackShakeState();
-}
-
-class _HackShakeState extends State<HackShake>
-    with SingleTickerProviderStateMixin {
-  final _random = Random();
-  late final AnimationController _ticker = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 60),
-  )..addListener(() => setState(() {}));
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(HackShake oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync();
-  }
-
-  void _sync() {
-    if (widget.active && !_ticker.isAnimating) {
-      _ticker.repeat();
-    } else if (!widget.active && _ticker.isAnimating) {
-      _ticker.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Same widget structure either way, so the child (and its scroll
-    // position) survives the attack starting and ending.
-    double jitter() => widget.active ? (_random.nextDouble() - 0.5) * 18 : 0;
-    return ImageFiltered(
-      enabled: widget.active,
-      imageFilter: ImageFilter.blur(sigmaX: 3.5, sigmaY: 3.5),
-      child: Transform.translate(
-        offset: Offset(jitter(), jitter()),
-        child: widget.child,
-      ),
     );
   }
 }
