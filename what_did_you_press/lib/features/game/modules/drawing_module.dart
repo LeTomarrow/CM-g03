@@ -50,7 +50,7 @@ class _DrawingModulePageState extends State<DrawingModulePage> {
       child: InkWell(
         onTap: () => setState(() => _selected = index),
         child: Container(
-          height: 56,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: wire.color.withValues(alpha: isSelected ? 1 : 0.3),
@@ -77,56 +77,69 @@ class _DrawingModulePageState extends State<DrawingModulePage> {
       type: ModuleType.drawing,
       subtitle: 'Desenha o símbolo para o manual e corta o fio indicado.',
       onConfirm: _confirm,
+      // Wires are pinned above the confirm button, so they are always on
+      // screen however tall the drawing pad gets.
+      action: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'FIOS',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (var i = 0; i < _puzzle.wires.length; i++) ...[
+                _buildWire(i),
+                if (i != _puzzle.wires.length - 1) const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ],
+      ),
       children: [
-        Text(
-          'Desenha o símbolo para o teu parceiro. O traço apaga-se logo: '
-          'só ele vê o desenho completo. Corta o fio que ele indicar.',
-          style: TextStyle(color: AppColors.textSecondary, height: 1.5),
-        ),
-        const SizedBox(height: 16),
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(12),
           decoration: glowingCardDecoration(
             glowColor: AppColors.neonPurple.withValues(alpha: 0.18),
             borderColor: AppColors.neonPurple.withValues(alpha: 0.5),
           ),
-          child: Column(
+          child: Row(
             children: [
-              Text('SÍMBOLO', style: TextStyle(color: AppColors.textSecondary)),
-              const SizedBox(height: 8),
               SizedBox(
-                width: 96,
+                width: 64,
                 child: DrawingView(
                   strokes: _puzzle.glyph.lines,
                   color: AppColors.neonPurple,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  'Desenha este símbolo. O traço apaga-se logo: só o teu '
+                  'parceiro vê o desenho completo. Corta o fio que ele indicar.',
+                  style: TextStyle(color: AppColors.textSecondary, height: 1.4),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        DrawingPad(
-          color: AppColors.neonPurple,
-          inkFade: DrawingModulePage.inkFade,
-          onChanged: (strokes) {
-            liveDrawing.value = strokes;
-            widget.onDrawingChanged?.call(strokes);
-          },
-          onStrokeEnd: widget.onDrawingCompleted,
-        ),
-        const SizedBox(height: 24),
-        Text(
-          'FIOS',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 18),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            for (var i = 0; i < _puzzle.wires.length; i++) ...[
-              _buildWire(i),
-              if (i != _puzzle.wires.length - 1) const SizedBox(width: 8),
-            ],
-          ],
+        // Capped so the pad never pushes the page into scrolling on a
+        // normal phone; Center lets AspectRatio shrink its width to match.
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 260),
+            child: DrawingPad(
+              color: AppColors.neonPurple,
+              inkFade: DrawingModulePage.inkFade,
+              onChanged: (strokes) {
+                liveDrawing.value = strokes;
+                widget.onDrawingChanged?.call(strokes);
+              },
+              onStrokeEnd: widget.onDrawingCompleted,
+            ),
+          ),
         ),
       ],
     );
