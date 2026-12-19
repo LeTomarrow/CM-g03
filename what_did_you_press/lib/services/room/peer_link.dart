@@ -29,6 +29,8 @@ class PeerLink {
   final void Function() _onClosed;
   final Set<String> _remoteCandidates = {};
   RTCDataChannel? _channel;
+  MediaStream? _localAudioStream;
+  MediaStreamTrack? _localAudioTrack;
 
   static Future<PeerLink> connect({
     required void Function(Object? candidate) onLocalCandidate,
@@ -38,6 +40,7 @@ class PeerLink {
     required void Function() onFailed,
     void Function()? onDisconnected,
     void Function()? onReconnected,
+    required void Function(MediaStreamTrack track) onRemoteAudioTrack,
   }) async {
     final peer = await createPeerConnection({
       'iceServers': [
@@ -71,6 +74,11 @@ class PeerLink {
           onDisconnected?.call();
           onFailed();
         default:
+      }
+    };
+    peer.onTrack = (event) {
+      if (event.track.kind == 'audio') {
+        onRemoteAudioTrack(event.track);
       }
     };
     return link;
@@ -146,11 +154,47 @@ class PeerLink {
     }
   }
 
+  Future<void> enableMicrophone() async {
+    if (_localAudioStream != null) {
+      return;
+    }
+
+    final stream = await navigator.mediaDevices.getUserMedia({
+      'audio': true,
+      'video': false,
+    });
+
+    _localAudioStream = stream;
+
+    for (final track in stream.getAudioTracks()) {
+      await _peer.addTrack(track, stream);
+      _localAudioTrack = track;
+    }
+  }
+
   Future<void> send(String text) => _channel!.send(RTCDataChannelMessage(text));
 
   Future<void> close() async {
     await _channel?.close();
+
+    final stream = _localAudioStream;
+    if (stream != null) {
+      for (final track in stream.getTracks()) {
+        await track.stop();
+      }
+      await stream.dispose();
+      _localAudioStream = null;
+      _localAudioTrack = null;
+    }
+
     await _peer.close();
+  }
+
+  void setMicrophoneMuted(bool muted) {
+    final track = _localAudioTrack;
+    if (track != null) {
+      track.enabled = !muted;
+    }
   }
 
   void _attach(RTCDataChannel channel) {

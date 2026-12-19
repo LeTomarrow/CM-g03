@@ -39,6 +39,7 @@ class GameController extends Notifier<GameState> {
   Timer? _heartbeat;
   int _silentTicks = 0;
   HackScheduler? _hacks;
+  void Function(bool muted)? _onMicrophoneMuted;
 
   @override
   GameState build() {
@@ -58,10 +59,12 @@ class GameController extends Notifier<GameState> {
   Future<void> start({
     required int moduleCount,
     GameTransport? transport,
+    void Function(bool muted)? onMicrophoneMuted,
     bool authority = true,
   }) async {
     if (state.started) return;
     _transport = transport;
+    _onMicrophoneMuted = onMicrophoneMuted;
     _remoteSubscription = transport?.gameMessages.listen(
       (message) => dispatch(RemoteMessageReceived(message)),
     );
@@ -100,6 +103,12 @@ class GameController extends Notifier<GameState> {
     _engineSubscription = engine.states.listen(
       (next) => dispatch(EngineStateReceived(next)),
     );
+  }
+
+  void toggleMicrophoneMute() {
+    final muted = !state.microphoneMuted;
+    _onMicrophoneMuted?.call(muted);
+    state = state.copyWith(microphoneMuted: muted);
   }
 
   /// Single entry point. Completes when the event's effects were handed to
