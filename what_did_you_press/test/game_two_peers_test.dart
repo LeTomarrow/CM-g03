@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:what_did_you_press/core/manual_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:what_did_you_press/features/game/bomb_engine.dart';
 import 'package:what_did_you_press/features/game/game_controller.dart';
@@ -99,7 +100,23 @@ Future<void> _deliver() async {
   }
 }
 
+class _OneAttack extends HackScheduler {
+  _OneAttack() : super(Random(3));
+  HackType? next = HackType.flash;
+
+  @override
+  HackType? tick() {
+    final attack = next;
+    next = null;
+    return attack;
+  }
+}
+
 void main() {
+  late _OneAttack scheduler;
+  late List<bool> operatorMute;
+  late List<bool> manualMute;
+  double? audio;
   late _Peer operator;
   late _Peer manual;
 
@@ -109,25 +126,27 @@ void main() {
     a.peer = b;
     b.peer = a;
     // Hackers strike on the first heartbeat, then never again.
+    scheduler = _OneAttack();
+    operatorMute = [];
+    manualMute = [];
+    audio = 0;
     operator = _Peer(
       a,
-      overrides: [
-        hackSchedulerProvider.overrideWithValue(
-          () => HackScheduler(
-            Random(3),
-            firstDelay: (min: 1, max: 1),
-            pause: (min: 10000, max: 10000),
-          ),
-        ),
-      ],
+      overrides: [hackSchedulerProvider.overrideWithValue(() => scheduler)],
     );
     manual = _Peer(b);
     await manual.controller.start(
       moduleCount: 3,
       transport: b,
       authority: false,
+      onMicrophoneMuted: manualMute.add,
     );
-    await operator.controller.start(moduleCount: 3, transport: a);
+    await operator.controller.start(
+      moduleCount: 3,
+      transport: a,
+      onMicrophoneMuted: operatorMute.add,
+      readRemoteAudioLevel: () async => audio,
+    );
   });
 
   tearDown(() async {
@@ -229,5 +248,48 @@ void main() {
     await manual.controller.dispatch(const HackCountered());
     expect(manual.state.hack, isNull);
     await operator.waitFor((s) => s.activeHack == null);
+  });
+
+  test(
+    'communications jam locks both mics and preserves a prior mute',
+    () async {
+      manual.controller.toggleMicrophoneMute();
+      scheduler.next = HackType.communications;
+      await operator.controller.dispatch(const HeartbeatTick());
+      await manual.waitFor((s) => s.jammed);
+      operator.controller.toggleMicrophoneMute();
+      manual.controller.toggleMicrophoneMute();
+      expect(operatorMute, [true]);
+      expect(manualMute, [true]);
+      await manual.controller.dispatch(const HackCountered());
+      await operator.waitFor((s) => !s.jammed);
+      expect(operatorMute, [true, false]);
+      expect(manualMute, [true]);
+      expect(manual.state.voiceMuted, isTrue);
+    },
+  );
+
+  test('only the operator sees manual audio before detonation', () async {
+    scheduler.next = HackType.silence;
+    audio = .5;
+    await operator.controller.dispatch(const HeartbeatTick());
+    await operator.waitFor((s) => s.sound != null);
+    expect(operator.state.sound!.armed, isFalse);
+    expect(operator.state.sound!.db, closeTo(-6.02, .01));
+    await manual.controller.dispatch(const HackCountered());
+    expect(manual.state.hack, isNull);
+    expect(manual.state.sound, isNull);
+    await operator.waitFor((s) => s.status == BombEngineStatus.exploded);
+    await manual.waitFor((s) => s.status == BombEngineStatus.exploded);
+  });
+
+  test('missing WebRTC stats clear the challenge safely', () async {
+    scheduler.next = HackType.silence;
+    audio = null;
+    await operator.controller.dispatch(const HeartbeatTick());
+    await _deliver();
+    expect(operator.state.hack, isNull);
+    expect(manual.state.hack, isNull);
+    expect(manual.state.status, BombEngineStatus.running);
   });
 }

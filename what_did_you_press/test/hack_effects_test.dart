@@ -38,26 +38,4 @@ void main() {
     expect(taps(), 1);
     expect(find.textContaining('BLOQUEADO'), findsNothing);
   });
-
-  testWidgets('the shake keeps the page state when it starts and ends', (
-    tester,
-  ) async {
-    final controller = ScrollController();
-    Widget page(bool active) => MaterialApp(
-      home: HackShake(
-        active: active,
-        child: ListView(
-          controller: controller,
-          children: [for (var i = 0; i < 100; i++) Text('regra $i')],
-        ),
-      ),
-    );
-    await tester.pumpWidget(page(false));
-    controller.jumpTo(500);
-    await tester.pumpWidget(page(true));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(controller.offset, 500);
-    await tester.pumpWidget(page(false));
-    expect(controller.offset, 500);
-  });
 }

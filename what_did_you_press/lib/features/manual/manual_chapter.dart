@@ -160,7 +160,8 @@ class ManualChapter extends StatelessWidget {
           _buildRow(type.symptom, type.command),
         const SizedBox(height: 12),
         _buildText(
-          'Durante um ataque abre o terminal (ícone no topo) e '
+          'Com o sensor de som, mantém o silêncio até a contagem terminar. '
+          'Nos restantes ataques abre o terminal (ícone no topo) e '
           'escreve "analisar": diz-te o ataque e o comando que '
           'o trava. No apagão mostra a senha cifrada e quantas '
           'letras andar para a frente no alfabeto (ex.: andar '

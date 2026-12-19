@@ -190,6 +190,17 @@ class PeerLink {
     await _peer.close();
   }
 
+  /// Never use the operator's own microphone or the combined output mix.
+  Future<double?> remoteAudioLevel() async {
+    for (final report in await _peer.getStats()) {
+      if (report.type != 'inbound-rtp') continue;
+      final values = report.values;
+      if ((values['kind'] ?? values['mediaType']) != 'audio') continue;
+      return double.tryParse(values['audioLevel'].toString());
+    }
+    return null;
+  }
+
   void setMicrophoneMuted(bool muted) {
     final track = _localAudioTrack;
     if (track != null) {

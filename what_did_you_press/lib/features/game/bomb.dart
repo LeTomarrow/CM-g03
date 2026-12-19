@@ -65,6 +65,8 @@ class _BombPageState extends ConsumerState<BombPage> {
             .start(
               moduleCount: BombLoadout.defaultModuleCount,
               transport: widget.transport,
+              readRemoteAudioLevel: widget.session?.service.remoteAudioLevel,
+              initiallyMuted: widget.session?.service.muted ?? false,
               onMicrophoneMuted: (muted) =>
                   widget.session?.service.setMuted(muted),
             ),
@@ -253,17 +255,19 @@ class _BombPageState extends ConsumerState<BombPage> {
           title: Text('BOMBA · ${game.playerName}'),
           actions: [
             IconButton(
-              tooltip: game.microphoneMuted
+              tooltip: game.jammed
+                  ? 'Comunicações bloqueadas'
+                  : game.voiceMuted
                   ? 'Ativar microfone'
                   : 'Silenciar microfone',
-              onPressed: () => ref
-                  .read(gameControllerProvider.notifier)
-                  .toggleMicrophoneMute(),
+              onPressed: game.jammed
+                  ? null
+                  : () => ref
+                        .read(gameControllerProvider.notifier)
+                        .toggleMicrophoneMute(),
               icon: Icon(
-                game.microphoneMuted ? Icons.mic_off : Icons.mic,
-                color: game.microphoneMuted
-                    ? AppColors.danger
-                    : AppColors.success,
+                game.voiceMuted ? Icons.mic_off : Icons.mic,
+                color: game.voiceMuted ? AppColors.danger : AppColors.success,
               ),
             ),
           ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:what_did_you_press/features/game/sound_meter.dart';
 import 'package:what_did_you_press/features/manual/book_opening.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,8 +46,9 @@ class _Operator implements GameTransport {
     ),
   );
 
-  void tick() => _send('snapshot', {
+  void tick({String? hack}) => _send('snapshot', {
     'timeLeftMs': _timeLeft -= 1000,
+    'activeHack': hack,
     'strikes': 0,
     'solvedModules': <int>[],
     'status': 'running',
@@ -152,6 +154,25 @@ void main() {
     expect(find.byType(BookOpening), findsNothing);
     expect(find.byType(GridView), findsOneWidget);
 
+    operator.tick(hack: 'silence');
+    await settle();
+    expect(find.byType(SoundMeter), findsNothing);
+    expect(find.textContaining('sensor de som'), findsNothing);
+    await tester.tap(find.byTooltip('Abrir terminal'));
+    await settle();
+    expect(find.byType(SoundMeter), findsNothing);
+    expect(find.textContaining('sensor de som'), findsNothing);
+    operator.tick();
+    await settle();
+    operator.tick(hack: 'flash');
+    await settle();
+    expect(find.byType(SoundMeter), findsNothing);
+    expect(find.text('Contramedida: bloquear --ecra'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'bloquear --ecra');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump(const Duration(seconds: 1));
+    await settle();
+    expect(find.textContaining('ATAQUE HACKER'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }
