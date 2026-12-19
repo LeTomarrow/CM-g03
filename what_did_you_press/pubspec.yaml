@@ -36,6 +36,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/manual/covers/Leather004_1K-JPG_Color.jpg
+    - assets/manual/paper/Paper001_1K-JPG_Color.jpg
 
 # Regenerate with: dart run flutter_launcher_icons
 flutter_launcher_icons:
