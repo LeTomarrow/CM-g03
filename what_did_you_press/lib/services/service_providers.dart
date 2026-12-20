@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/features/world/world.dart';
 import 'package:what_did_you_press/services/bomb_service.dart';
 import 'package:what_did_you_press/services/room_service.dart';
-import 'package:flutter/widgets.dart';
 import 'package:what_did_you_press/services/nearby_alert_service.dart';
 
 /// Stateless Firestore access to open-world bombs; override in tests.
