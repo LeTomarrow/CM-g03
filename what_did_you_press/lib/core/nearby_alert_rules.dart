@@ -4,10 +4,9 @@
 class NearbyEdgeDetector {
   NearbyEdgeDetector({
     this.cooldown = const Duration(minutes: 10),
-    bool near = false,
-    DateTime? lastNotified,
-  }) : _near = near,
-       _lastNotified = lastNotified;
+    this._near = false,
+    this._lastNotified,
+  });
 
   final Duration cooldown;
   bool _near;
