@@ -1,6 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:what_did_you_press/features/world/world.dart';
 import 'package:what_did_you_press/services/bomb_service.dart';
 import 'package:what_did_you_press/services/room_service.dart';
+import 'package:flutter/widgets.dart';
+import 'package:what_did_you_press/services/nearby_alert_service.dart';
 
 /// Stateless Firestore access to open-world bombs; override in tests.
 final bombServiceProvider = Provider<BombService>((ref) => BombService());
@@ -10,3 +14,17 @@ final bombServiceProvider = Provider<BombService>((ref) => BombService());
 final roomServiceFactoryProvider = Provider<RoomService Function()>(
   (ref) => RoomService.new,
 );
+
+/// Lets the alert service open the world page from outside the widget tree.
+final navigatorKey = GlobalKey<NavigatorState>();
+
+final nearbyAlertServiceProvider = Provider<NearbyAlertService>((ref) {
+  final service = NearbyAlertService(
+    ref.read(bombServiceProvider),
+    onOpenWorld: () => navigatorKey.currentState?.push(
+      MaterialPageRoute(builder: (_) => const WorldPage()),
+    ),
+  );
+  ref.onDispose(service.stop);
+  return service;
+});
