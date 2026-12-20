@@ -3,10 +3,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:what_did_you_press/features/app_state.dart';
 import 'package:what_did_you_press/features/menu.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/firebase_options.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:what_did_you_press/services/service_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,8 +31,22 @@ Future<void> main() async {
   runApp(const ProviderScope(child: MainApp()));
 }
 
-class MainApp extends StatelessWidget {
+class MainApp extends ConsumerStatefulWidget {
   const MainApp({super.key});
+  @override
+  ConsumerState<MainApp> createState() => _MainAppState();
+}
+
+class _MainAppState extends ConsumerState<MainApp> {
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(settingsProvider, (_, next) {
+      final enabled = next.asData?.value.bombAlerts ?? false;
+      final service = ref.read(nearbyAlertServiceProvider);
+      enabled ? service.start() : service.stop();
+    }, fireImmediately: true);
+  }
 
   @override
   Widget build(BuildContext context) {

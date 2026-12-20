@@ -4,6 +4,14 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Os módulos de realidade aumentada mostram a câmara por trás dos objetos virtuais, e o lobby lê o QR code de uma sala.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O microfone permite falar com o outro jogador na sala e durante a partida.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Para te avisar quando aparecem bombas perto de ti, mesmo com a app minimizada.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

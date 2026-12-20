@@ -1,7 +1,5 @@
-import 'dart:math';
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
+import 'package:what_did_you_press/features/game/sound_meter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/manual_data.dart';
@@ -18,7 +16,9 @@ class HackFlash extends ConsumerWidget {
     final flashing = ref.watch(
       gameControllerProvider.select((game) => game.hack == HackType.flash),
     );
-    return HackShield(active: flashing, child: child);
+    return SoundMeterOverlay(
+      child: HackShield(active: flashing, child: child),
+    );
   }
 }
 
@@ -115,69 +115,6 @@ class _HackShieldState extends State<HackShield>
   }
 }
 
-/// Manual side of the "continuous vibration" attack: besides the buzzing,
-/// the page jitters and blurs so the rules are hard to read. Only motion and
-/// blur, no brightness changes.
-class HackShake extends StatefulWidget {
-  const HackShake({super.key, required this.active, required this.child});
-
-  final bool active;
-  final Widget child;
-
-  @override
-  State<HackShake> createState() => _HackShakeState();
-}
-
-class _HackShakeState extends State<HackShake>
-    with SingleTickerProviderStateMixin {
-  final _random = Random();
-  late final AnimationController _ticker = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 60),
-  )..addListener(() => setState(() {}));
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(HackShake oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync();
-  }
-
-  void _sync() {
-    if (widget.active && !_ticker.isAnimating) {
-      _ticker.repeat();
-    } else if (!widget.active && _ticker.isAnimating) {
-      _ticker.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Same widget structure either way, so the child (and its scroll
-    // position) survives the attack starting and ending.
-    double jitter() => widget.active ? (_random.nextDouble() - 0.5) * 18 : 0;
-    return ImageFiltered(
-      enabled: widget.active,
-      imageFilter: ImageFilter.blur(sigmaX: 3.5, sigmaY: 3.5),
-      child: Transform.translate(
-        offset: Offset(jitter(), jitter()),
-        child: widget.child,
-      ),
-    );
-  }
-}
-
 /// Operator banner: the operator cannot stop an attack, only warn the manual.
 class HackWarning extends ConsumerWidget {
   const HackWarning({super.key});
@@ -185,14 +122,18 @@ class HackWarning extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hack = ref.watch(gameControllerProvider.select((game) => game.hack));
-    if (hack == null) return const SizedBox.shrink();
+    if (hack == null || hack == HackType.silence) {
+      return const SizedBox.shrink();
+    }
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       color: AppColors.danger.withValues(alpha: 0.2),
       child: Text(
-        'ATAQUE HACKER — ${hack.symptom}. Avisa o manual: só ele o pode '
-        'travar no terminal.',
+        hack == HackType.communications
+            ? 'Comunicações bloqueadas. O manual tem de repor a voz no terminal.'
+            : 'ATAQUE HACKER — ${hack.symptom}. Avisa o manual: só ele o pode '
+                  'travar no terminal.',
         style: const TextStyle(color: AppColors.danger),
       ),
     );

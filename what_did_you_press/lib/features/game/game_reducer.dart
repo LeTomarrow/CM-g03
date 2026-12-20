@@ -44,6 +44,7 @@ Map<String, dynamic> encodeSnapshot(GameState state, BombEngineState next) => {
   'strikes': next.strikes,
   'solvedModules': next.solvedModules.toList(),
   'status': next.status.name,
+  'activeHack': state.manualHack?.name,
   'seed': state.loadout.seed,
   'modules': state.loadout.toJson(),
 };
@@ -63,7 +64,10 @@ GameState reduceSnapshot(GameState state, Map<String, dynamic> payload) {
       status == null) {
     return state;
   }
+  final attack = payload['activeHack'];
   return state.copyWith(
+    activeHack: attack is String ? attack : null,
+    clearHack: payload.containsKey('activeHack') && attack == null,
     timeLeft: Duration(milliseconds: timeLeftMs),
     strikes: strikes,
     status: status,

@@ -171,8 +171,8 @@ void main() {
     });
 
     test('attack effects stop once the bomb is no longer live', () {
-      final hacked = GameState.initial().copyWith(activeHack: 'vibration');
-      expect(hacked.hack, HackType.vibration);
+      final hacked = GameState.initial().copyWith(activeHack: 'flash');
+      expect(hacked.hack, HackType.flash);
       expect(hacked.copyWith(status: BombEngineStatus.defused).hack, isNull);
       expect(hacked.copyWith(connectionNotice: 'fim').hack, isNull);
       expect(GameState.initial().copyWith(activeHack: 'unknown').hack, isNull);

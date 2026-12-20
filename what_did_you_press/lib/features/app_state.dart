@@ -79,14 +79,15 @@ class ProfileController extends AsyncNotifier<ProfileState> {
 }
 
 class SettingsState {
-  const SettingsState({this.sfxVolume = .8, this.musicVolume = .5, this.vibration = true, this.screenAlwaysOn = true});
+  const SettingsState({this.sfxVolume = .8, this.musicVolume = .5, this.vibration = true, this.screenAlwaysOn = true, this.bombAlerts = false});
   final double sfxVolume;
   final double musicVolume;
   final bool vibration;
   final bool screenAlwaysOn;
-  SettingsState copyWith({double? sfxVolume, double? musicVolume, bool? vibration, bool? screenAlwaysOn}) => SettingsState(
+  final bool bombAlerts;
+  SettingsState copyWith({double? sfxVolume, double? musicVolume, bool? vibration, bool? screenAlwaysOn, bool? bombAlerts}) => SettingsState(
     sfxVolume: sfxVolume ?? this.sfxVolume, musicVolume: musicVolume ?? this.musicVolume,
-    vibration: vibration ?? this.vibration, screenAlwaysOn: screenAlwaysOn ?? this.screenAlwaysOn,
+    vibration: vibration ?? this.vibration, screenAlwaysOn: screenAlwaysOn ?? this.screenAlwaysOn, bombAlerts: bombAlerts ?? this.bombAlerts,
   );
 }
 
@@ -102,6 +103,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       musicVolume: _prefs.getDouble('settings.music') ?? .5,
       vibration: _prefs.getBool('settings.vibration') ?? true,
       screenAlwaysOn: _prefs.getBool('settings.screen') ?? true,
+      bombAlerts: _prefs.getBool('settings.bombAlerts') ?? false,
     );
   }
   Future<void> updateSettings(SettingsState next) async {
@@ -111,6 +113,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       _prefs.setDouble('settings.music', next.musicVolume),
       _prefs.setBool('settings.vibration', next.vibration),
       _prefs.setBool('settings.screen', next.screenAlwaysOn),
+      _prefs.setBool('settings.bombAlerts', next.bombAlerts),
     ]);
   }
 }

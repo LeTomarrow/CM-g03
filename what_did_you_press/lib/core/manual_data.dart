@@ -18,7 +18,7 @@ const List<String> angleRules = [
   'Soma o valor de cada símbolo: ▲ 90° · ● 45° · ■ 60° · ◆ 15°.',
   'Por cada símbolo igual ao que está antes dele, soma mais 100°.',
   'Se o primeiro e o último símbolo forem iguais, subtrai 30°.',
-  'Se passar de 360°, tira 360° (ex.: 400° → 40°).',
+  'Se passar de 360°, tira 360° (ex.: 400° passa a 40°).',
 ];
 
 /// Four symbols read from left to right.
@@ -59,7 +59,7 @@ const List<String> compassRules = [
   'Divide por 8 e fica com o resto: '
       '0 N · 1 NE · 2 E · 3 SE · 4 S · 5 SO · 6 O · 7 NO.',
   'Se o último número for maior do que o primeiro, vira para o ponto oposto '
-      '(N ↔ S, NE ↔ SO, E ↔ O, SE ↔ NO).',
+      '(N com S, NE com SO, E com O, SE com NO).',
 ];
 
 /// Four digits from 1 to 9, read from left to right.
@@ -468,11 +468,11 @@ const double arDetectorLow = -20;
 const List<String> arDetectorRules = [
   'A BASE é o marco que estava à frente do operador quando o módulo abriu. '
       'O visor dele mostra um símbolo e dois números.',
-  'Símbolo → rumo à direita da BASE: ▲ 45° · ● 135° · ■ 225° · ◆ 315°.',
-  'Soma o 1.º número × 10° a esse rumo (ex.: ● e 3 → 165°). Se passar de '
+  'Rumo de cada símbolo, à direita da BASE: ▲ 45° · ● 135° · ■ 225° · ◆ 315°.',
+  'Soma o 1.º número × 10° a esse rumo (ex.: ● e 3 dá 165°). Se passar de '
       '360°, tira 360°.',
-  '2.º número PAR → a peça está acima do horizonte (olhar para cima); '
-      'ÍMPAR → abaixo (olhar para baixo).',
+  '2.º número PAR: a peça está acima do horizonte (olhar para cima); '
+      'ÍMPAR: abaixo (olhar para baixo).',
   'Guia o operador. O detetor só apita perto da peça, e ele captura-a com a '
       'mira em cima dela.',
 ];
@@ -506,7 +506,8 @@ const String restoreCommand = 'energia --repor';
 /// Hacker attacks: what the players notice and the command that stops it.
 enum HackType {
   flash('Ecrã do operador a piscar', 'bloquear --ecra'),
-  vibration('Vibração contínua no manual', 'parar --vibracao'),
+  communications('Comunicações bloqueadas', 'voz --repor'),
+  silence('Sensor de som ativo', 'Silêncio durante 10 s'),
   lights('Manual às escuras', '$restoreCommand <senha>');
 
   const HackType(this.symptom, this.command);

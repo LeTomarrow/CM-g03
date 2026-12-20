@@ -67,6 +67,8 @@ class BombEngine {
   void registerStrike(int moduleIndex) =>
       _commands.send({'command': 'strike', 'index': moduleIndex});
 
+  void explode() => _commands.send({'command': 'explode'});
+
   void abandon() => _commands.send({'command': 'abandon'});
 
   Future<void> dispose() async {
@@ -131,6 +133,10 @@ void _run(Map<String, dynamic> args) {
         strikes++;
         failureCounts[index] = (failureCounts[index] ?? 0) + 1;
         if (strikes >= maxStrikes) status = BombEngineStatus.exploded;
+        emit();
+      case 'explode':
+        status = BombEngineStatus.exploded;
+        timer.cancel();
         emit();
       case 'abandon':
         status = BombEngineStatus.abandoned;
