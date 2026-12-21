@@ -53,7 +53,7 @@ class _SoundMeterPreviewState extends State<SoundMeterPreview> {
             ),
           ),
           for (final sample in const [
-            SoundReading(-49, 2, false),
+            SoundReading(-49, 3, false),
             SoundReading(-39, 9, true),
             SoundReading(-12, 4, true),
           ]) ...[const SizedBox(height: 12), SoundMeter(reading: sample)],
