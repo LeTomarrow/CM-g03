@@ -7,7 +7,7 @@ class SilenceChallenge {
   static const limitDb = -15;
   static const floorDb = -60;
   static const duration = Duration(seconds: 10);
-  static const preparation = Duration(seconds: 2);
+  static const preparation = Duration(seconds: 3);
   static const interval = Duration(milliseconds: 125);
 
   static double? decibels(double? level) {
@@ -18,10 +18,11 @@ class SilenceChallenge {
   /// The operator monitors only the incoming manual track. Sequential reads
   /// avoid a backlog of stale samples on slower devices.
   static Stream<SoundReading> monitor(Future<double?> Function() read) async* {
-    final clock = Stopwatch()..start();
+    final clock = Stopwatch();
     while (true) {
       final level = await read().timeout(const Duration(milliseconds: 750));
       final db = decibels(level);
+      if (!clock.isRunning) clock.start();
       final elapsed = clock.elapsed;
       if (db == null || elapsed >= preparation + duration) return;
       final ready = elapsed >= preparation;

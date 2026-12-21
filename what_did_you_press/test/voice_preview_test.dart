@@ -16,7 +16,15 @@ void main() {
       tester.getCenter(find.byType(SoundMeter)),
       tester.getCenter(find.byType(Scaffold)),
     );
-    await tester.pump(const Duration(seconds: 3));
+    for (final seconds in [3, 2, 1]) {
+      expect(find.text('$seconds s'), findsOneWidget);
+      expect(
+        tester.widget<SoundMeter>(find.byType(SoundMeter)).reading!.armed,
+        isFalse,
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text('10 s'), findsOneWidget);
     expect(
       tester.widget<SoundMeter>(find.byType(SoundMeter)).reading!.armed,
       isTrue,
