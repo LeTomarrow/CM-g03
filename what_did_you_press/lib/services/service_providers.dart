@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/features/world/world.dart';
 import 'package:what_did_you_press/services/bomb_service.dart';
 import 'package:what_did_you_press/services/room_service.dart';
+import 'package:what_did_you_press/services/location_service.dart';
 import 'package:what_did_you_press/services/nearby_alert_service.dart';
 
 /// Stateless Firestore access to open-world bombs; override in tests.
@@ -22,12 +23,20 @@ final roomServiceFactoryProvider = Provider<RoomService Function()>(
       ),
 );
 
+/// The app's single GPS stream, shared by the world page and the alerts.
+final locationServiceProvider = Provider<LocationService>((ref) {
+  final service = LocationService();
+  ref.onDispose(service.dispose);
+  return service;
+});
+
 /// Lets the alert service open the world page from outside the widget tree.
 final navigatorKey = GlobalKey<NavigatorState>();
 
 final nearbyAlertServiceProvider = Provider<NearbyAlertService>((ref) {
   final service = NearbyAlertService(
     ref.read(bombServiceProvider),
+    ref.read(locationServiceProvider),
     onOpenWorld: () => navigatorKey.currentState?.push(
       MaterialPageRoute(builder: (_) => const WorldPage()),
     ),

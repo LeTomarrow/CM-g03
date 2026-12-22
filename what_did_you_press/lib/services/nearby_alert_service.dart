@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:what_did_you_press/core/geo.dart';
 import 'package:what_did_you_press/core/nearby_alert_rules.dart';
 import 'package:what_did_you_press/services/bomb_service.dart';
-import 'package:flutter/foundation.dart';
+import 'package:what_did_you_press/services/location_service.dart';
 
 // The nearby query covers [nearbyRadiusMeters] around the point it was made
 // at. Re-querying every [_requeryMeters] keeps [_exitRadius] fully covered:
@@ -21,14 +21,15 @@ const _prefLastNotified = 'alerts.lastNotified';
 const _channelId = 'nearby_bombs';
 
 class NearbyAlertService {
-  NearbyAlertService(this._bombs, {this.onOpenWorld});
+  NearbyAlertService(this._bombs, this._location, {this.onOpenWorld});
 
   final BombService _bombs;
+  final LocationService _location;
   //Called when the player taps the notification
   final VoidCallback? onOpenWorld;
   final _notifications = FlutterLocalNotificationsPlugin();
 
-  StreamSubscription<Position>? _positionSub;
+  LocationWatch? _positionWatch;
   StreamSubscription<List<Bomb>>? _bombSub;
   Timer? _expiryTimer;
   AppLifecycleListener? _lifecycle;
@@ -86,42 +87,12 @@ class NearbyAlertService {
       onStateChange: (s) => _inForeground = s == AppLifecycleState.resumed,
     );
    
-    _positionSub = Geolocator.getPositionStream(
-      locationSettings: _locationSettings(),
-    ).listen(_onPosition, onError: (Object _) {});
+    _positionWatch = _location.watch(_onPosition, background: true);
    
     // Bombs expiring change no document, so re-check on a timer.
     _expiryTimer = Timer.periodic(
       const Duration(minutes: 1),
       (_) => _evaluate(),
-    );
-  }
-
-  LocationSettings _locationSettings() {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return AndroidSettings(
-        accuracy: LocationAccuracy.medium,
-        distanceFilter: 50,
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'WDYP',
-          notificationText: 'À procura de bombas por perto…',
-          enableWakeLock: true,
-          setOngoing: true,
-        ),
-      );
-    }
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      return AppleSettings(
-        accuracy: LocationAccuracy.medium,
-        distanceFilter: 50,
-        allowBackgroundLocationUpdates: true,
-        showBackgroundLocationIndicator: true,
-        pauseLocationUpdatesAutomatically: false,
-      );
-    }
-    return const LocationSettings(
-      accuracy: LocationAccuracy.medium,
-      distanceFilter: 50,
     );
   }
 
@@ -214,11 +185,12 @@ class NearbyAlertService {
 
   Future<void> stop() async {
     _started = false;
-    await _positionSub?.cancel();
+    _positionWatch?.cancel();
     await _bombSub?.cancel();
     _expiryTimer?.cancel();
     _lifecycle?.dispose();
-    _positionSub = _bombSub = null;
+    _positionWatch = null;
+    _bombSub = null;
     _expiryTimer = null;
     _lifecycle = null;
     _queriedAt = _position = null;
