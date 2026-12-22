@@ -1,3 +1,5 @@
+import 'package:what_did_you_press/core/player_profile.dart';
+import 'package:what_did_you_press/features/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:what_did_you_press/features/world/world.dart';
@@ -11,7 +13,13 @@ final bombServiceProvider = Provider<BombService>((ref) => BombService());
 /// A RoomService is one disposable lobby session, so pages get a factory and
 /// create a fresh service per room. Override in tests to inject fakes.
 final roomServiceFactoryProvider = Provider<RoomService Function()>(
-  (ref) => RoomService.new,
+  (ref) =>
+      () => RoomService(
+        loadProfile: () async {
+          final profile = await ref.read(profileProvider.future);
+          return PlayerProfile.create(profile.name, profile.photoBase64);
+        },
+      ),
 );
 
 /// Lets the alert service open the world page from outside the widget tree.

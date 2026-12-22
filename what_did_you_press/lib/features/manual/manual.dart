@@ -231,7 +231,11 @@ class _ManualPageState extends ConsumerState<ManualPage> {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           foregroundColor: AppColors.neonBlue,
-          title: Text('MANUAL · ${game.partnerName}'),
+          title: Text(
+            'MANUAL · ${widget.session?.localProfile?.name ?? ref.watch(profileProvider).asData?.value.name ?? game.playerName}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           actions: [
             IconButton(
               icon: Icon(

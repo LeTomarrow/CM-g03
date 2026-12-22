@@ -236,7 +236,11 @@ class _BombPageState extends ConsumerState<BombPage> {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           foregroundColor: AppColors.danger,
-          title: Text('BOMBA · ${game.playerName}'),
+          title: Text(
+            'BOMBA · ${widget.session?.localProfile?.name ?? ref.watch(profileProvider).asData?.value.name ?? game.playerName}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           actions: [
             IconButton(
               tooltip: game.jammed

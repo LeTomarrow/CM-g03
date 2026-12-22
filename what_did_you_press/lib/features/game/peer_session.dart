@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:what_did_you_press/core/player_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 import 'package:what_did_you_press/features/game/bomb_engine.dart';
@@ -13,6 +14,8 @@ class PeerSession {
     required this.service,
     required this.roomId,
     required this.role,
+    this.localProfile,
+    this.remoteProfile,
     this.world = false,
     this.onFinished,
   });
@@ -20,6 +23,7 @@ class PeerSession {
   final RoomService service;
   final String roomId;
   final PlayerRole role;
+  final PlayerProfile? localProfile, remoteProfile;
 
   /// Played on an open-world bomb, which cannot be played again.
   final bool world;

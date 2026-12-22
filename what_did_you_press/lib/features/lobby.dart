@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:what_did_you_press/core/player_profile.dart';
+import 'package:what_did_you_press/core/player_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -137,16 +139,26 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
     await _controller.startGame();
   }
 
-  Widget _buildPlayerSlot(String name, String role, bool isConnected) {
+  Widget _buildPlayerSlot(
+    PlayerProfile? profile,
+    String role,
+    bool isConnected,
+    bool local,
+  ) {
+    final name = !isConnected
+        ? 'À espera...'
+        : '${profile?.name ?? 'Jogador'}${local ? ' (tu)' : ''}';
     Color color = isConnected ? AppColors.success : AppColors.amber;
 
     return Row(
       children: [
-        StatusLed(color: color),
+        PlayerAvatar(profile),
         const SizedBox(width: 12),
         Expanded(
           child: Text(
             name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: isConnected
                   ? AppColors.textPrimary
@@ -180,7 +192,9 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
           if (connection != null)
             IconButton(
               tooltip: lobby.muted ? 'Ativar microfone' : 'Silenciar microfone',
-              onPressed: lobby.opening ? null : _controller.toggleMicrophoneMute,
+              onPressed: lobby.opening
+                  ? null
+                  : _controller.toggleMicrophoneMute,
               icon: Icon(
                 lobby.muted ? Icons.mic_off : Icons.mic,
                 color: lobby.muted ? AppColors.danger : AppColors.success,
@@ -242,19 +256,17 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
                   ),
                   const SizedBox(height: 12),
                   _buildPlayerSlot(
-                    isHost ? 'P1: Anfitrião (tu)' : 'P1: Anfitrião',
+                    isHost ? room?.localProfile : room?.remoteProfile,
                     (room?.hostRole ?? PlayerRole.defuser).label,
                     room != null,
+                    isHost,
                   ),
                   const Divider(color: AppColors.metalGrey, height: 24),
                   _buildPlayerSlot(
-                    room?.guestUid != null
-                        ? (isHost
-                              ? 'P2: Jogador ligado'
-                              : 'P2: Jogador ligado (tu)')
-                        : 'À espera...',
+                    isHost ? room?.remoteProfile : room?.localProfile,
                     (room?.hostRole ?? PlayerRole.defuser).partner.label,
                     room?.guestUid != null,
+                    !isHost,
                   ),
                 ],
               ),

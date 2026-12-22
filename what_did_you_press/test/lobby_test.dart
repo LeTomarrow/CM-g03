@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:what_did_you_press/core/player_profile.dart';
+import 'package:what_did_you_press/core/player_avatar.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,6 +59,8 @@ class FakeRooms implements RoomService {
     guestUid: guestUid,
     status: status,
     expiresAt: DateTime(2099),
+    localProfile: const PlayerProfile('Ana'),
+    remoteProfile: const PlayerProfile('Rui'),
     hostRole: PlayerRole.defuser,
     swapRequested: swapRequested,
   );
@@ -87,6 +91,32 @@ class FakeRooms implements RoomService {
 void main() {
   GoogleFonts.config.allowRuntimeFetching = false;
 
+  testWidgets('world results show both players side by side', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ResultPage(
+          defused: true,
+          timeLeft: Duration(seconds: 20),
+          strikes: 1,
+          world: true,
+          operatorProfile: PlayerProfile('Ana'),
+          manualProfile: PlayerProfile('Rui'),
+        ),
+      ),
+    );
+    final avatars = find.byType(PlayerAvatar);
+    expect(avatars, findsNWidgets(2));
+    expect(
+      tester.getCenter(avatars.first).dy,
+      tester.getCenter(avatars.last).dy,
+    );
+    expect(
+      tester.getCenter(find.text('Ana')).dx,
+      lessThan(tester.getCenter(find.text('Rui')).dx),
+    );
+    expect(find.text('VOLTAR AO MAPA'), findsOneWidget);
+  });
+
   testWidgets('lobby mic controls the connected room', (tester) async {
     final rooms = FakeRooms('guest');
     await tester.pumpWidget(_lobby(rooms));
@@ -95,6 +125,13 @@ void main() {
     await tester.ensureVisible(find.text('ENTRAR'));
     await tester.tap(find.text('ENTRAR'));
     await tester.pumpAndSettle();
+    expect(find.text('Ana (tu)'), findsOneWidget);
+    expect(find.text('Rui'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Rui')).dy,
+      lessThan(tester.getTopLeft(find.text('Ana (tu)')).dy),
+    );
+    expect(find.byType(PlayerAvatar), findsNWidgets(2));
     await tester.tap(find.byTooltip('Silenciar microfone'));
     await tester.pump();
     expect(rooms.muted, isTrue);

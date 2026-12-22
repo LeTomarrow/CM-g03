@@ -1,3 +1,4 @@
+import 'package:what_did_you_press/core/player_profile.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 
@@ -17,6 +18,8 @@ class Room {
     required this.status,
     required this.expiresAt,
     required this.hostRole,
+    this.localProfile,
+    this.remoteProfile,
     this.rolesLocked = false,
     this.swapRequested = false,
     this.swapDeclined = false,
@@ -28,6 +31,7 @@ class Room {
   final String status;
   final DateTime expiresAt;
   final PlayerRole hostRole;
+  final PlayerProfile? localProfile, remoteProfile;
 
   /// The host keeps its role, as the operator of an open-world bomb.
   final bool rolesLocked;
