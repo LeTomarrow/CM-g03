@@ -290,6 +290,8 @@ class LobbyController extends Notifier<LobbyState> {
       service: _rooms,
       roomId: state.connection!.roomId,
       role: role,
+      localProfile: state.room?.localProfile,
+      remoteProfile: state.room?.remoteProfile,
       world: bombId != null || state.room?.rolesLocked == true,
       // If this fails the claim lease expires and the bomb is re-armed.
       onFinished: id == null || bombs == null

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:what_did_you_press/core/player_profile.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -21,10 +22,15 @@ export 'package:what_did_you_press/services/room/room_models.dart';
 /// DataChannel and [RoomProtocol] decides roles and start. Firestore is only a
 /// rendezvous mailbox; the host serializes every role/start decision.
 class RoomService implements GameTransport {
-  RoomService({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _signaling = RoomSignaling(firestore ?? FirebaseFirestore.instance);
+  RoomService({
+    this.loadProfile,
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+  }) : _auth = auth ?? FirebaseAuth.instance,
+       _signaling = RoomSignaling(firestore ?? FirebaseFirestore.instance);
 
+  final Future<PlayerProfile> Function()? loadProfile;
+  PlayerProfile? _localProfile, _remoteProfile;
   final FirebaseAuth _auth;
   final RoomSignaling _signaling;
   final _events = StreamController<Room?>.broadcast();
@@ -123,6 +129,8 @@ class RoomService implements GameTransport {
     DateTime expiry,
   ) async {
     _mailbox = mailbox;
+    _localProfile = await loadProfile?.call();
+    if (_disposed) return;
     _hostUid = host;
     _guestUid = guest;
     _expiresAt = expiry;
@@ -262,6 +270,17 @@ class RoomService implements GameTransport {
     _connectionTimer?.cancel();
     _protocol!.connected();
     _emit();
+    // Queue the profile before the ready/start handshake on the ordered channel.
+    final profile = _localProfile;
+    if (profile != null) {
+      unawaited(
+        sendGameMessage(
+          type: 'command',
+          revision: 0,
+          payload: {'command': 'profile', ...profile.toJson()},
+        ).catchError((Object _) {}),
+      );
+    }
     _send(_isHost ? 'state' : 'hello');
   }
 
@@ -272,7 +291,14 @@ class RoomService implements GameTransport {
       try {
         _receive(RoomMessage.decode(text, _protocol!.session));
       } on FormatException {
-        _gameEvents.add(GameMessage.decode(text, _protocol!.session));
+        final message = GameMessage.decode(text, _protocol!.session);
+        if (message.type == 'command' &&
+            message.payload['command'] == 'profile') {
+          _remoteProfile = PlayerProfile.parse(message.payload);
+          _emit();
+          return;
+        }
+        _gameEvents.add(message);
       }
     } on FormatException {
       // Ignore malformed or unrelated packets; never infer identity from JSON.
@@ -617,6 +643,8 @@ class RoomService implements GameTransport {
       guestUid: _guestUid,
       status: _protocol!.phase,
       expiresAt: _expiresAt!,
+      localProfile: _localProfile,
+      remoteProfile: _remoteProfile,
       rolesLocked: _protocol!.locked,
       swapRequested: _protocol!.swapRequested,
       swapDeclined: _protocol!.swapDeclined,
