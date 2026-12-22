@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:what_did_you_press/core/geo.dart';
 import 'package:what_did_you_press/core/world_rules.dart';
 import 'package:what_did_you_press/services/bomb_service.dart';
+import 'package:what_did_you_press/services/location_service.dart';
 import 'package:what_did_you_press/services/service_providers.dart';
 
 /// Resubscribe to nearby bombs after moving this far from the last query.
@@ -64,7 +65,7 @@ final worldControllerProvider =
 /// in step with the player, and runs plant/claim actions.
 class WorldController extends Notifier<WorldState> {
   late BombService _bombs;
-  StreamSubscription<Position>? _positionSubscription;
+  LocationWatch? _positionWatch;
   StreamSubscription<List<Bomb>>? _bombSubscription;
   Position? _queriedAt;
   StreamSubscription<int>? _pointsSubscription;
@@ -79,7 +80,7 @@ class WorldController extends Notifier<WorldState> {
   WorldState build() {
     _bombs = ref.read(bombServiceProvider);
     ref.onDispose(() {
-      _positionSubscription?.cancel();
+      _positionWatch?.cancel();
       _bombSubscription?.cancel();
       _pointsSubscription?.cancel();
       _rulesSubscription?.cancel();
@@ -125,20 +126,30 @@ class WorldController extends Notifier<WorldState> {
       state = state.copyWith(error: 'Sem acesso à localização, não há mundo.');
       return;
     }
-    _positionSubscription =
-        Geolocator.getPositionStream(
+    final location = ref.read(locationServiceProvider);
+    _positionWatch = location.watch(
+      _onPosition,
+      precise: true,
+      onError: (Object error) {
+        if (ref.mounted) {
+          state = state.copyWith(error: 'Perdemos o sinal de GPS.');
+        }
+      },
+    );
+    // The stream only speaks when the player moves, so ask for a fix now
+    // instead of waiting on the first movement.
+    if (location.last == null) {
+      try {
+        final position = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.high,
-            distanceFilter: 5,
           ),
-        ).listen(
-          _onPosition,
-          onError: (Object error) {
-            if (ref.mounted) {
-              state = state.copyWith(error: 'Perdemos o sinal de GPS.');
-            }
-          },
         );
+        if (ref.mounted) location.report(position);
+      } catch (_) {
+        // The stream will report the position, or its own error.
+      }
+    }
   }
 
   void _onPosition(Position position) {
