@@ -109,29 +109,13 @@ class _BombPageState extends ConsumerState<BombPage> {
       // Local result must still be shown if the peer has already disconnected.
     }
     if (!mounted) return;
-    final session = widget.session;
-    // Someone who left on purpose or lost the link has no partner to return to.
-    final rematch = reason == 'game_finished' && session?.canRematch == true
-        ? session
-        : null;
-    final result = ResultPage(
+    ResultPage.show(
+      context,
+      game: game,
       defused: defused,
-      timeLeft: game.timeLeft,
-      strikes: game.strikes,
       abandoned: abandoned,
-      notice: abandoned ? game.connectionNotice : null,
-      session: rematch,
-      world: session?.world ?? false,
-    );
-    // The game's owner must not close it while it is being removed.
-    rematch?.take();
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (context) => rematch == null
-            ? result
-            : PeerSessionOwner(session: rematch, child: result),
-      ),
-      (route) => route.isFirst,
+      session: widget.session,
+      allowRematch: reason == 'game_finished',
     );
   }
 
