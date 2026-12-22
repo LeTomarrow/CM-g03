@@ -11,7 +11,7 @@ ordered WebRTC DataChannel named `room-v1`.
   Firestore signaling, WebRTC transport, cleanup, and the existing lobby API.
 - `services/room_protocol.dart`: small, testable client state machine and JSON
   format. The host coordinates decisions; it need not be the operator.
-- `features/lobby.dart`: displays the service stream and sends user actions.
+- `features/lobby_controller.dart` owns the room session and exposes lobby state to `features/lobby.dart`.
 - `firestore.rules`: permits only valid membership and signaling writes.
 
 The host creates a random six-digit code with a transaction that checks for
@@ -133,28 +133,38 @@ any two-device protocol, a broken connection during the final exchange may
 leave one device ahead; failures require a new room rather than claiming both
 started successfully.
 
-The DataChannel is retained while the game screen is active and closed when
-that route is disposed. Closing a host lobby removes its mailbox; leaving as a
-guest notifies the host and ends the peer session. Guest slots are not recycled
-in place: create a fresh room to avoid mixing old SDP and ICE with a new peer.
-Network failure is reported; automatic ICE restart/reconnection is not included.
+## Profiles and voice
 
-Gameplay transport is exposed by `RoomService.gameMessages` and
-`sendGameMessage()`. These messages use a separate scope, session and revision
-from the lobby protocol, and are never persisted in Firestore. The defuser is
-the gameplay authority: `features/game/bomb_engine.dart` runs its timer,
-strikes and solved-module set in a Dart isolate. `BombPage` publishes compact
-authoritative snapshots over the DataChannel; the manual should render those
-snapshots and send only input/command messages. It must not run a second timer
-or decide results locally.
+Each device reads its local profile from SharedPreferences. When the channel
+opens, each peer sends a session-scoped game `command` with `command: profile`,
+the display name and an optional base64-encoded 64 × 64 PNG thumbnail.
+The lobby uses membership IDs to place the two profiles. A display name is
+never proof of identity. Photos and names are not written to the signaling
+document. Missing photos use a generic avatar.
 
-## Current scope
+Audio travels on WebRTC media tracks. The lobby mute button controls the
+local track and the same setting carries into gameplay. The manual can
+restore jammed communications through its terminal. The operator measures
+incoming audio locally for the silence challenge.
 
-Create, join, close/delete, shared role changes, host-only shared start and
-signaling cleanup and the authoritative bomb transport are implemented. The
-module-specific puzzle rules and the manual's snapshot consumer are still the
-next implementation step. They belong on the peer transport, not in Firestore
-gameplay writes.
+## Gameplay and reconnection
+
+The lobby hands its live connection to `PeerSession`. The operator runs
+`BombEngine` in a Dart isolate. `GameController` sends timer snapshots about
+once a second and publishes score changes immediately. The manual ignores
+stale snapshots. Drawing strokes travel separately at most every 100 ms
+during drawing, with a final update on completion.
+
+During a match the host can restart ICE using `reconnects/{session}` after
+the original room document is deleted. The recovery window lasts 30 seconds.
+Both apps must remain alive. If recovery fails, the game reports a lost
+connection. See [architecture](architecture.md) for the heartbeat rules.
+
+A normal match retains the connection for a possible rematch. A world match
+returns players to the map. Closing a host lobby removes its mailbox.
+A guest leaving ends the session. Create a fresh room for a different peer.
+
+## Connectivity
 
 STUN helps find routes; TURN is needed when direct connectivity fails. The app
 accepts `WEBRTC_STUN_URL` (defaults to Google's public STUN), `WEBRTC_TURN_URL`,

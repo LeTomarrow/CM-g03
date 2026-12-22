@@ -1,7 +1,7 @@
 # Firebase setup for developers
 
 The team shares `what-did-you-press`. The app uses Firebase Authentication and
-Cloud Firestore directly, with WebRTC carrying lobby messages. There are no
+Cloud Firestore directly, with WebRTC carrying lobby messages, game state and voice. There are no
 Cloud Functions, backend builds, or callable endpoints. The Firestore database
 should be in Europe; database location is set in Firebase, not Dart.
 
@@ -39,11 +39,11 @@ suite after this migration to load the new access rules.
 Terminal 2, from **`CM-g03/what_did_you_press/`**:
 
 ```bash
-flutter run -d web-server --web-port 8085
+flutter run -d web-server --web-port 8085 --dart-define=USE_FIREBASE_EMULATORS=true
 ```
 
 Open **http://localhost:8085** in your browser. Chrome is not required. The app
-uses emulators by default. Press JOGAR → CRIAR. Open a separate browser profile
+uses live Firebase by default. The flag above selects local emulators. Use the browser for lobby checks and Android devices for full gameplay. Press JOGAR → CRIAR. Open a separate browser profile
 or private window, enter the displayed code and press ENTRAR. Two ordinary tabs
 usually share an anonymous identity and are not two separate players.
 
@@ -58,12 +58,12 @@ app **8085** in the command above. The local data is not in the live console.
 Fully restart Flutter and refresh the browser after startup changes.
 
 For Android emulators, select the Android device in `flutter devices` and run
-`flutter run -d DEVICE_ID`. Firebase host `10.0.2.2` is selected automatically;
+`flutter run -d DEVICE_ID --dart-define=USE_FIREBASE_EMULATORS=true`. Firebase host `10.0.2.2` is selected automatically;
 web/desktop use `127.0.0.1`. Linux desktop Firebase is not configured; use web
 or Android from Linux. Physical Android phones need a LAN override:
 
 ```bash
-flutter run -d DEVICE_ID --dart-define=FIREBASE_EMULATOR_HOST=192.168.1.10
+flutter run -d DEVICE_ID --dart-define=USE_FIREBASE_EMULATORS=true --dart-define=FIREBASE_EMULATOR_HOST=192.168.1.10
 ```
 
 Replace the address with your development computer's LAN address. Bind auth

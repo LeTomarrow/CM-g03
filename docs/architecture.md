@@ -14,8 +14,8 @@ O objetivo principal é manter uma separação clara entre:
 
 A aplicação tem dois modos principais:
 
-1. **Lobby e ligação entre jogadores**
-2. **Jogo da bomba**
+1. **Partida em sala**, com troca de papéis e possibilidade de revanche.
+2. **Modo mundo**, com bombas geolocalizadas, papéis fixos e pontos.
 
 Os jogadores assumem papéis diferentes:
 
@@ -207,22 +207,22 @@ BombEngine ── EngineStateReceived ──┘
 GameTransport ── RemoteMessageReceived ──┘
 ```
 
-Todas as entradas passam por `dispatch(GameEvent)`:
+A maioria das entradas passa por `dispatch(GameEvent)`:
 
 - intents do operador: `SolveModuleRequested`,
   `StrikeRequested`, `DrawingChanged`, `DrawingCompleted`, `GameEndAnnounced`;
-- intents do manual: `HackLaunched`, `HackCountered`;
+- intents do manual: `HackCountered`;
 - ambos: `PlayerNameSet`;
-- sistema: `EngineStateReceived`, `RemoteMessageReceived`.
+- sistema: `EngineStateReceived`, `RemoteMessageReceived`, `HeartbeatTick`, `SoundSampled` e `LinkStatusChanged`.
 
-As Views não chamam métodos de negócio do controller; enviam eventos. Os
+As Views enviam eventos de jogo. O botão do microfone chama diretamente `toggleMicrophoneMute()`. Os
 reducers (`reduceEngineState`, `reduceSnapshot`, `reduceEnded`,
 `reducePeerCommand`) são funções puras e devolvem a mesma instância quando
-ignoram a entrada. O controller só executa efeitos. `start()` continua a ser
+ignoram a entrada. O controller coordena os efeitos e algumas alterações diretas do estado, como a ativação dos ataques. `start()` continua a ser
 um método de ciclo de vida, porque cria o isolate e liga o transporte.
 
 O `BombEngine` não é um segundo MVI: é um actor num isolate. Recebe comandos
-(`solve`, `strike`, `abandon`) e devolve o estado completo a cada 200 ms.
+(`solve`, `strike`, `explode`, `abandon`) e devolve o estado completo a cada 200 ms.
 
 O desenho remoto continua num `ValueNotifier` global (`liveDrawing`) e não
 no `GameState`; é estado de apresentação de alta frequência.
@@ -297,7 +297,9 @@ O `GameState` atual contém:
 - número de strikes;
 - módulos resolvidos;
 - estado da bomba;
-- indicação de que o engine foi iniciado.
+- estado de ligação, presença e nomes dos jogadores,
+- ataque ativo, preferência do microfone e leitura de som no operador,
+- indicação de que a partida foi iniciada.
 
 O estado é criado pelo `GameController`, que coordena o `BombEngine`.
 
@@ -408,6 +410,18 @@ Guest                        Host
 
 O host pode ser o manual numa sala normal. Por isso, a autoridade da lobby não deve ser confundida com a autoridade do jogo.
 
+### Perfis e voz na sala
+
+O `ProfileController` guarda o nome e a fotografia em `SharedPreferences`.
+Ao abrir o canal, o `RoomService` envia um comando `profile` com o nome e
+uma miniatura PNG quadrada de 64 píxeis. A fotografia original fica no
+dispositivo. A sala associa os perfis aos jogadores pela identidade da
+sessão. Trocar papéis preserva essa associação.
+
+O botão do microfone chama `LobbyController.toggleMicrophoneMute()`.
+O `RoomService` guarda a preferência e o `PeerLink` aplica-a à faixa local
+de áudio. A partida e a revanche reutilizam a mesma ligação.
+
 ## 8. Fluxo de início do jogo
 
 ```text
@@ -469,6 +483,20 @@ GameController atualiza GameState
   ↓
 Snapshot enviado ao Manual
 ```
+
+### Manual e resultados
+
+Cada jogador vê o seu próprio nome no topo. A `ManualLibrary` ordena os
+livros pelos módulos da partida, pelo anexo de ataques e pelos restantes
+módulos de referência. Os gestos horizontais seguem essa mesma ordem.
+`BookOpening` anima a capa e as folhas. `ManualChapter` apresenta as regras
+e o desenho recebido em direto.
+
+Ambos os papéis usam `ResultPage.show` para substituir a partida e qualquer
+módulo ou terminal aberto. A página mostra o operador à esquerda e o manual
+à direita, com fotografias, nomes, tempo restante e erros. `PeerSession`
+transfere a ligação para a página de resultados quando é possível voltar
+a jogar. As bombas do mundo dão acesso ao mapa em vez de uma revanche.
 
 ### Abandono da partida
 
@@ -549,7 +577,10 @@ As mensagens de jogo usam `GameMessage`, com um `scope` separado:
   "payload": {
     "timeLeftMs": 120000,
     "strikes": 1,
-    "solvedModules": [0, 2],
+    "solvedModules": [],
+    "seed": 42,
+    "modules": [{"id":"gyro","type":"gyro","variant":0,"status":"pending","failureCount":0}],
+    "activeHack": null,
     "status": "running"
   }
 }
@@ -818,13 +849,24 @@ ataque ativo, e só enquanto a bomba está ativa (`GameState.hack`).
 | Ataque | Efeito |
 |---|---|
 | Ecrã a piscar | o ecrã do operador fica bloqueado: um véu claro absorve todos os toques até o manual travar o ataque (`HackShield`; pulsa entre 80% e 97% de opacidade, menos de 1 vez/s, sem piscar de apagado para aceso, por causa da fotossensibilidade) |
-| Vibração contínua | o telemóvel do manual vibra sem parar e as regras tremem e ficam desfocadas (`HackShake`); o terminal, na barra de cima, continua acessível |
-| Manual às escuras | o manual fica tapado; o terminal dá a senha cifrada (César) |
+| Manual às escuras | O manual decifra a senha com o avanço indicado e escreve `energia --repor <senha>`. |
+| Comunicações bloqueadas | Ambos os microfones ficam bloqueados até o manual escrever `voz --repor`. A preferência anterior de cada jogador é preservada. |
+| Sensor de som | Só o operador vê o medidor. Tem três segundos para avisar o manual antes de começar o desafio de dez segundos. |
 
-O operador envia `hack` com `{hack}`; o manual trava o ataque no terminal e
-responde com `{countered}`, que o operador só aceita se nomear o ataque ativo.
-Os dois veem um aviso enquanto o ataque dura. Os testes usam um
-`hackSchedulerProvider` com atrasos curtos.
+Nos ataques resolvidos pelo terminal, o operador envia `hack` e inclui
+`activeHack` nos snapshots. O terminal observa o estado mesmo quando já está
+aberto. O comando para desbloquear o ecrã é `bloquear --ecra`. A resposta
+`countered` tem de corresponder ao ataque em curso.
+
+O sensor de som é local ao operador. O `PeerLink` lê `audioLevel` das
+estatísticas WebRTC de áudio recebido do manual. `SilenceChallenge` converte
+a amplitude em dBFS, uma medida digital relativa. O aviso começa em −30 dBFS.
+Acima de −15 dBFS durante a fase ativa, o operador manda o motor explodir
+a bomba. O período de preparação começa com a primeira leitura. A voz do
+operador não entra diretamente no cálculo. Se faltarem leituras durante o
+desafio ou o manual silenciar o microfone, a monitorização termina sem
+penalização. Os testes simulam o áudio. A sensibilidade deve ser verificada
+com dois telemóveis.
 
 ## Módulos AR
 
@@ -851,13 +893,16 @@ Permissões: `CAMERA` no Android (com a câmara marcada como opcional) e
 
 ## Releases e atualização automática
 
-**CI** (`.github/workflows/release.yml`): cada push na `main` faz
-`pub get`, `analyze` e `test`. Se a versão do `pubspec.yaml` (`X.Y.Z`) ainda
-não tem tag `vX.Y.Z`, compila o APK assinado com a chave de release, verifica
-que não saiu com a chave de debug e publica o release `vX.Y.Z` com o APK.
-O número de build é o `run_number` do CI, por isso o `versionCode` cresce
-sempre. Para publicar: subir `version:` no `pubspec.yaml` e fazer merge na
-`main`.
+O [workflow Android](../.github/workflows/release.yml) corre em cada push
+para `main`, incluindo merges, ou por execução manual nesse ramo. Usa Java 17
+e Flutter 3.47.9. Executa `flutter pub get`, `flutter analyze`, `flutter test`
+e os testes da seleção de versão antes de criar o APK assinado.
+
+O [seletor de versão](../.github/scripts/release_version.py) compara a versão
+do pubspec com a última tag estável. Se a versão indicada for superior,
+usa-a. Caso contrário incrementa a versão de correção, por exemplo de
+`v0.1.1` para `v0.1.2`. Um commit com tag estável não volta a ser publicado.
+O número de execução fornece o `versionCode`. O ficheiro pubspec não muda.
 
 **Assinatura**: o Android só instala uma atualização assinada com a mesma
 chave. No CI a chave vem dos secrets `ANDROID_KEYSTORE_BASE64`,
