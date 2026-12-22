@@ -176,6 +176,17 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
         backgroundColor: Colors.transparent,
         foregroundColor: AppColors.danger,
         title: Text('LOBBY'),
+        actions: [
+          if (connection != null)
+            IconButton(
+              tooltip: lobby.muted ? 'Ativar microfone' : 'Silenciar microfone',
+              onPressed: lobby.opening ? null : _controller.toggleMicrophoneMute,
+              icon: Icon(
+                lobby.muted ? Icons.mic_off : Icons.mic,
+                color: lobby.muted ? AppColors.danger : AppColors.success,
+              ),
+            ),
+        ],
       ),
       body: SafeArea(
         child: ListView(

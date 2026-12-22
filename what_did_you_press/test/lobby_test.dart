@@ -21,6 +21,12 @@ Widget _lobby(FakeRooms rooms) => ProviderScope(
 
 class FakeRooms implements RoomService {
   @override
+  bool muted = false;
+
+  @override
+  void setMuted(bool value) => muted = value;
+
+  @override
   Object? get closeReason => null;
 
   FakeRooms(this.uid);
@@ -80,6 +86,23 @@ class FakeRooms implements RoomService {
 
 void main() {
   GoogleFonts.config.allowRuntimeFetching = false;
+
+  testWidgets('lobby mic controls the connected room', (tester) async {
+    final rooms = FakeRooms('guest');
+    await tester.pumpWidget(_lobby(rooms));
+    expect(find.byIcon(Icons.mic), findsNothing);
+    await tester.enterText(find.byType(TextField), '123456');
+    await tester.ensureVisible(find.text('ENTRAR'));
+    await tester.tap(find.text('ENTRAR'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Silenciar microfone'));
+    await tester.pump();
+    expect(rooms.muted, isTrue);
+    expect(find.byIcon(Icons.mic_off), findsOneWidget);
+    await tester.tap(find.byTooltip('Ativar microfone'));
+    await tester.pump();
+    expect(rooms.muted, isFalse);
+  });
 
   testWidgets('remote host closure clears guest lobby and shows one modal', (
     tester,

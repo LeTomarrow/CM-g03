@@ -26,6 +26,7 @@ class LobbyState {
     this.room,
     this.currentUserId,
     this.busy = false,
+    this.muted = false,
     this.error,
     this.closedNotice,
     this.startedRole,
@@ -35,6 +36,7 @@ class LobbyState {
   final Room? room;
   final String? currentUserId;
   final bool busy;
+  final bool muted;
   final String? error;
 
   /// Set once when the session was closed remotely; the view shows a dialog.
@@ -52,6 +54,7 @@ class LobbyState {
     Object? room = _unset,
     String? currentUserId,
     bool? busy,
+    bool? muted,
     Object? error = _unset,
     Object? closedNotice = _unset,
     PlayerRole? startedRole,
@@ -62,6 +65,7 @@ class LobbyState {
     room: room == _unset ? this.room : room as Room?,
     currentUserId: currentUserId ?? this.currentUserId,
     busy: busy ?? this.busy,
+    muted: muted ?? this.muted,
     error: error == _unset ? this.error : error as String?,
     closedNotice: closedNotice == _unset
         ? this.closedNotice
@@ -133,6 +137,12 @@ class LobbyController extends Notifier<LobbyState> {
         (!state.isHost && (room.swapRequested || room.status != 'ready'));
   }
 
+  void toggleMicrophoneMute() {
+    if (state.connection == null || state.opening) return;
+    _rooms.setMuted(!state.muted);
+    state = state.copyWith(muted: _rooms.muted);
+  }
+
   Future<void> connect({required bool create, String code = ''}) async {
     if (!ref.mounted || state.busy || state.connection != null) return;
     _closureHandled = false;
@@ -151,6 +161,7 @@ class LobbyController extends Notifier<LobbyState> {
       }
       state = state.copyWith(
         connection: connection,
+        muted: _rooms.muted,
         currentUserId: _rooms.currentUserId,
       );
       _subscription = _rooms
@@ -175,6 +186,7 @@ class LobbyController extends Notifier<LobbyState> {
       final connection = _rooms.rematch();
       state = LobbyState(
         connection: connection,
+        muted: _rooms.muted,
         currentUserId: _rooms.currentUserId,
       );
       _subscription = _rooms
