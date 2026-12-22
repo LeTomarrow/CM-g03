@@ -192,6 +192,7 @@ class RoomService implements GameTransport {
         );
         await link.openChannel();
         await link.enableMicrophone();
+        link.setMicrophoneMuted(_muted);
         await mailbox.writeOffer(await link.createOffer());
       }
       _armConnectionTimeout();
@@ -225,6 +226,7 @@ class RoomService implements GameTransport {
       _remoteDescriptionSet = true;
       if (!_isHost) {
         await link.enableMicrophone();
+        link.setMicrophoneMuted(_muted);
         final answer = await link.createAnswer();
         if (!_signalingClosed) await _mailbox!.writeAnswer(answer);
       }

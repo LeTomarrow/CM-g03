@@ -12,6 +12,12 @@ import 'package:what_did_you_press/services/service_providers.dart';
 
 class _Rooms implements RoomService {
   @override
+  bool muted = false;
+
+  @override
+  void setMuted(bool value) => muted = value;
+
+  @override
   Object? get closeReason => null;
 
   _Rooms(this.uid);
