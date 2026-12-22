@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:what_did_you_press/features/game/game_state.dart';
 import 'package:what_did_you_press/core/app_theme.dart';
 import 'package:what_did_you_press/core/game_models.dart';
 import 'package:what_did_you_press/core/widgets.dart';
@@ -29,6 +30,41 @@ class ResultPage extends StatelessWidget {
 
   /// The bomb of the map is spent, so the way on is the map, not a rematch.
   final bool world;
+
+  /// Replace the game and any open module or terminal, retaining the peer
+  /// connection only when the players can start another round.
+  static void show(
+    BuildContext context, {
+    required GameState game,
+    required bool defused,
+    required bool abandoned,
+    required PeerSession? session,
+    required bool allowRematch,
+  }) {
+    // Someone who left on purpose or lost the link has no partner to return to.
+    final rematch = allowRematch && session?.canRematch == true
+        ? session
+        : null;
+    final result = ResultPage(
+      defused: defused,
+      timeLeft: game.timeLeft,
+      strikes: game.strikes,
+      abandoned: abandoned,
+      notice: abandoned ? game.connectionNotice : null,
+      session: rematch,
+      world: session?.world ?? false,
+    );
+    // The game's owner must not close it while it is being removed.
+    rematch?.take();
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (context) => rematch == null
+            ? result
+            : PeerSessionOwner(session: rematch, child: result),
+      ),
+      (route) => route.isFirst,
+    );
+  }
 
   void _open(BuildContext context, Widget page) => Navigator.of(
     context,

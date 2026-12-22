@@ -14,7 +14,8 @@ import 'package:what_did_you_press/features/game/game_controller.dart';
 import 'package:what_did_you_press/features/game/game_event.dart';
 import 'package:what_did_you_press/features/game/game_state.dart';
 import 'package:what_did_you_press/features/game/peer_session.dart';
-import 'package:what_did_you_press/features/lobby.dart';
+import 'package:what_did_you_press/features/game/bomb_engine.dart';
+import 'package:what_did_you_press/features/game/result.dart';
 import 'package:what_did_you_press/services/game_transport.dart';
 import 'package:what_did_you_press/features/app_state.dart';
 
@@ -31,7 +32,7 @@ class ManualPage extends ConsumerStatefulWidget {
 }
 
 class _ManualPageState extends ConsumerState<ManualPage> {
-  String? _shownConnectionNotice;
+  bool _ended = false;
   int? _openVolume;
   late final AppLifecycleListener _lifecycle;
   @override
@@ -79,15 +80,6 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     Navigator.of(
       context,
     ).push<void>(MaterialPageRoute(builder: (_) => const TerminalPage()));
-  }
-
-  void _rematch(PeerSession session) {
-    session.take(); // The lobby keeps the connection.
-    // The terminal may be open above this page.
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (context) => LobbyPage(session: session)),
-      (route) => route.isFirst,
-    );
   }
 
   Future<void> _confirmLeave() async {
@@ -212,46 +204,19 @@ class _ManualPageState extends ConsumerState<ManualPage> {
     final game = ref.watch(gameControllerProvider);
     final visibleHack = game.manualHack;
     ref.listen<GameState>(gameControllerProvider, (_, next) {
-      final notice = next.connectionNotice;
-      if (notice == null || notice == _shownConnectionNotice || !mounted) {
-        return;
-      }
-      _shownConnectionNotice = notice;
+      if (_ended || next.status == BombEngineStatus.running) return;
+      _ended = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final pageNavigator = Navigator.of(context);
-        final finished =
-            notice == 'A bomba foi desarmada.' || notice == 'A bomba explodiu.';
-        showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            backgroundColor: AppColors.card,
-            title: Text(finished ? 'FIM DE JOGO' : 'LIGAÇÃO TERMINADA'),
-            content: Text(notice),
-            actions: [
-              if (finished)
-                RematchBuilder(
-                  session: widget.session,
-                  builder: (context, available) => available
-                      ? TextButton(
-                          onPressed: () => Navigator.of(context).pop(true),
-                          child: const Text('JOGAR NOVAMENTE'),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('VOLTAR AO MENU'),
-              ),
-            ],
-          ),
-        ).then((again) {
-          if (!mounted) return;
-          final session = widget.session;
-          if (again == true && session != null) return _rematch(session);
-          if (pageNavigator.canPop()) pageNavigator.pop();
-        });
+        final abandoned = next.status == BombEngineStatus.abandoned;
+        ResultPage.show(
+          context,
+          game: next,
+          defused: next.status == BombEngineStatus.defused,
+          abandoned: abandoned,
+          session: widget.session,
+          allowRematch: !abandoned,
+        );
       });
     });
     return PopScope(

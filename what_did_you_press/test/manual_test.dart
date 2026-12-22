@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:what_did_you_press/features/game/result.dart';
 
 import 'package:flutter/material.dart';
 import 'package:what_did_you_press/features/game/sound_meter.dart';
@@ -59,6 +60,42 @@ class _Operator implements GameTransport {
 
 void main() {
   GoogleFonts.config.allowRuntimeFetching = false;
+
+  for (final (status, title) in [
+    ('defused', 'DESARMADA'),
+    ('exploded', 'BOOM!'),
+    ('abandoned', 'PARTIDA ABANDONADA'),
+  ]) {
+    testWidgets('manual shows shared result over terminal for $status', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final operator = _Operator();
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: ManualPage(transport: operator),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      operator.tick();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Abrir terminal'));
+      await tester.pumpAndSettle();
+      operator._send('ended', {
+        'reason': status == 'abandoned' ? 'operator_left' : 'game_finished',
+        'status': status,
+      });
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+      final result = tester.widget<ResultPage>(find.byType(ResultPage));
+      expect(result.timeLeft, const Duration(seconds: 299));
+      expect(result.strikes, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('only the reader moves the manual, with the index', (
     tester,

@@ -120,7 +120,9 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     if (_countered) {
       ref.read(gameControllerProvider.notifier).dispatch(const HackCountered());
       Future.delayed(const Duration(seconds: 1), () {
-        if (mounted) Navigator.of(context).pop();
+        if (mounted && ModalRoute.isCurrentOf(context) == true) {
+          Navigator.of(context).pop();
+        }
       });
     }
   }
